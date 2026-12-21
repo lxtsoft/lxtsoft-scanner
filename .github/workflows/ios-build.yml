@@ -24,7 +24,7 @@ jobs:
 
       - name: 编译未签名 .app
         run: |
-          set -euo pipefail
+          set -uo pipefail
           xcodebuild \
             -project "LXTsoft全能扫描.xcodeproj" \
             -scheme "LXTsoft全能扫描" \
@@ -35,7 +35,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build 2>&1 | tee "$PWD/build-xcodebuild.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "=== 编译错误摘要（自动注释） ==="
+            grep -E "error:|fatal error|BUILD FAILED|Build input file cannot be found" "$PWD/build-xcodebuild.log" | head -40 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit "$status"
+          fi
 
       - name: 打包为未签名 IPA
         run: bash docs/package_unsigned_ipa.sh
