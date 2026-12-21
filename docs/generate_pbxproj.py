@@ -26,7 +26,7 @@ def q(s: str) -> str:
 
 swift_files = sorted(p.relative_to(SRC).as_posix() for p in SRC.rglob("*.swift"))
 info_plist = "Resources/Info.plist"
-icon_path = "Resources/AppIcon.appiconset"
+icon_path = "Resources/Assets.xcassets"
 
 # 固定主对象 ID
 project_id = uid("project")
@@ -74,7 +74,7 @@ out("/* Begin PBXBuildFile section */")
 for f in swift_files:
     out(f"\t\t{swift_build_ids[f]} /* {Path(f).name} in Sources */ = {{isa = PBXBuildFile; fileRef = {swift_ref_ids[f]} /* {Path(f).name} */; }};")
 icon_build_id = uid("build:appicon")
-out(f"\t\t{icon_build_id} /* AppIcon.appiconset in Resources */ = {{isa = PBXBuildFile; fileRef = {icon_ref_id} /* AppIcon.appiconset */; }};")
+out(f"\t\t{icon_build_id} /* Assets.xcassets in Resources */ = {{isa = PBXBuildFile; fileRef = {icon_ref_id} /* Assets.xcassets */; }};")
 out("/* End PBXBuildFile section */")
 
 # PBXFileReference
@@ -83,7 +83,7 @@ out(f"\t\t{app_ref_id} /* {PRODUCT_NAME}.app */ = {{isa = PBXFileReference; expl
 for f in swift_files:
     out(f"\t\t{swift_ref_ids[f]} /* {Path(f).name} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {q(Path(f).name)}; sourceTree = \"<group>\"; }};")
 out(f"\t\t{info_ref_id} /* Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = \"<group>\"; }};")
-out(f"\t\t{icon_ref_id} /* AppIcon.appiconset */ = {{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = AppIcon.appiconset; sourceTree = \"<group>\"; }};")
+out(f"\t\t{icon_ref_id} /* Assets.xcassets */ = {{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = \"<group>\"; }};")
 out("/* End PBXFileReference section */")
 
 # PBXFrameworksBuildPhase
@@ -135,7 +135,7 @@ for d in sorted(dir_group_ids):
             out(f"\t\t\t\t{swift_ref_ids[f]} /* {Path(f).name} */,")
     if d == "Resources":
         out(f"\t\t\t\t{info_ref_id} /* Info.plist */,")
-        out(f"\t\t\t\t{icon_ref_id} /* AppIcon.appiconset */,")
+        out(f"\t\t\t\t{icon_ref_id} /* Assets.xcassets */,")
     out("\t\t\t);")
     out(f"\t\t\tname = {q(d)};")
     out(f"\t\t\tpath = {q(d)};")
@@ -198,7 +198,7 @@ out(f"\t\t{resources_phase_id} /* Resources */ = {{")
 out("\t\t\tisa = PBXResourcesBuildPhase;")
 out("\t\t\tbuildActionMask = 2147483647;")
 out("\t\t\tfiles = (")
-out(f"\t\t\t\t{icon_build_id} /* AppIcon.appiconset in Resources */,")
+out(f"\t\t\t\t{icon_build_id} /* Assets.xcassets in Resources */,")
 out("\t\t\t);")
 out("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
 out("\t\t};")

@@ -31,7 +31,7 @@
 		4EADA0F91502F0FF7D7B46D9 /* PageEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CD55C01C276C4BD88BEF6E9 /* PageEditorView.swift */; };
 		EAD1520E284780D0CF23CA4F /* PrintEnhanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA3772B31E469B51EC9562E1 /* PrintEnhanceView.swift */; };
 		6709A005B2849A4A50E9FB9A /* ScanFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E61E3616498DE18C787BB151 /* ScanFlowView.swift */; };
-		204FE1360DD9E38D0C02C758 /* AppIcon.appiconset in Resources */ = {isa = PBXBuildFile; fileRef = 51557D874D2540BE5D59BAEC /* AppIcon.appiconset */; };
+		204FE1360DD9E38D0C02C758 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 51557D874D2540BE5D59BAEC /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 /* Begin PBXFileReference section */
 		C0DFD806D8857A6963BA230B /* LXTsoft全能扫描.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "LXTsoft全能扫描.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -61,7 +61,7 @@
 		AA3772B31E469B51EC9562E1 /* PrintEnhanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PrintEnhanceView.swift"; sourceTree = "<group>"; };
 		E61E3616498DE18C787BB151 /* ScanFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScanFlowView.swift"; sourceTree = "<group>"; };
 		6B2526D29EAC730FEBC73218 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		51557D874D2540BE5D59BAEC /* AppIcon.appiconset */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = AppIcon.appiconset; sourceTree = "<group>"; };
+		51557D874D2540BE5D59BAEC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXFrameworksBuildPhase section */
 		0060461A6746B4446E74F54C /* Frameworks */ = {
@@ -189,7 +189,7 @@
 			isa = PBXGroup;
 			children = (
 				6B2526D29EAC730FEBC73218 /* Info.plist */,
-				51557D874D2540BE5D59BAEC /* AppIcon.appiconset */,
+				51557D874D2540BE5D59BAEC /* Assets.xcassets */,
 			);
 			name = "Resources";
 			path = "Resources";
@@ -272,7 +272,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				204FE1360DD9E38D0C02C758 /* AppIcon.appiconset in Resources */,
+				204FE1360DD9E38D0C02C758 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
