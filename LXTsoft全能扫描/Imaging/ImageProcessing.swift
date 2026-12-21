@@ -65,8 +65,10 @@ enum ImageProcessing {
 
     // MARK: - 智能文档增强
 
-    /// 百分位白点/黑点自适应对比度拉伸：把发灰的纸面还原为白底、把浅墨拉深，
-    /// 再叠加局部对比度与反锐化掩模。拉伸由直方图百分位自适应，画面本身干净时接近恒等，不会过冲。
+    /// 局部背景归一化 + 墨迹对比度放大。
+    /// 与全局百分位拉伸不同，本算法保证「局部背景只抬不压」：以大半径均值估计纸面光照场，
+    /// 把纸面锚到接近白色（仅抬升、上限受限），再以局部均值为中心放大墨迹与纸面的差，
+    /// 因此深色桌面/阴影不会被压黑，浅色字迹被加深，且不会两极分化过冲。
     static func enhance(_ image: UIImage, settings: EnhancementSettings) -> UIImage {
         guard let cg = image.cgImage else { return image }
         if settings == .passthrough { return image }
@@ -91,21 +93,12 @@ enum ImageProcessing {
         ctx.interpolationQuality = .high
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
 
-        // 1. 灰度直方图 + 亮部直方图 + 亮部白平衡统计
-        var hist = [Int](repeating: 0, count: 256)
-        var brightHist = [Int](repeating: 0, count: 256)
-        var brightCount = 0
+        // 1. 亮部白平衡统计（去黄/去色偏）
         var sumR: Float = 0, sumG: Float = 0, sumB: Float = 0, brightN: Float = 0
         for i in 0..<count {
             let o = i * 4
             let r = Float(bytes[o]), g = Float(bytes[o + 1]), b = Float(bytes[o + 2])
             let lum = 0.299 * r + 0.587 * g + 0.114 * b
-            let bin = min(255, max(0, Int(lum)))
-            hist[bin] += 1
-            if lum > 140 {
-                brightHist[bin] += 1
-                brightCount += 1
-            }
             if lum > 170 {
                 sumR += r; sumG += g; sumB += b; brightN += 1
             }
@@ -119,57 +112,38 @@ enum ImageProcessing {
             wb[2] = min(1.30, max(0.78, target / max(avgB, 40)))
         }
 
-        // 2. 亮部主导的白点与全局低位黑点
-        // 深色背景占大面积时，全局百分位会被背景主导，导致纸面被压暗；
-        // 故白点只统计亮部像素（纸张），避免背景污染。
-        let whitePoint: Float
-        let blackPoint: Float
-        if Double(brightCount) > Double(count) * 0.05 {
-            whitePoint = percentile(brightHist, count: brightCount, fraction: 0.55,
-                                    floorValue: 200, ceilValue: 252)
-            blackPoint = percentile(hist, count: count, fraction: 0.02,
-                                    floorValue: 6, ceilValue: 55)
-        } else {
-            whitePoint = percentile(hist, count: count, fraction: 0.88,
-                                    floorValue: 190, ceilValue: 252)
-            blackPoint = percentile(hist, count: count, fraction: 0.03,
-                                    floorValue: 6, ceilValue: 90)
-        }
-        let span = max(60, whitePoint - blackPoint)
-
-        // 3. 白平衡 + 对比度拉伸；以灰度增益施加到 RGB，保留去黄后的纸色
-        var stretched = [Float](repeating: 0, count: count)
-        let strength = stretchStrength(settings: settings)
+        // 2. 白平衡后的灰度基准 base
+        var base = [Float](repeating: 0, count: count)
         for i in 0..<count {
             let o = i * 4
             let r = Float(bytes[o]) * wb[0]
             let g = Float(bytes[o + 1]) * wb[1]
             let b = Float(bytes[o + 2]) * wb[2]
-            let lum = 0.299 * r + 0.587 * g + 0.114 * b
-            var target = (lum - blackPoint) / span * 255.0
-            target = min(255, max(0, target))
-            // 混合原灰度与目标灰度，strength 控制增强强度
-            let mixed = lum + (target - lum) * strength
-            stretched[i] = min(255, max(0, mixed))
-            let gain = min(1.55, max(0.75, mixed / max(lum, 1)))
-            bytes[o] = UInt8(min(255, max(0, r * gain)))
-            bytes[o + 1] = UInt8(min(255, max(0, g * gain)))
-            bytes[o + 2] = UInt8(min(255, max(0, b * gain)))
-            bytes[o + 3] = 255
+            base[i] = 0.299 * r + 0.587 * g + 0.114 * b
         }
 
-        // 4. 局部对比度细节增强
-        let localRadius = max(3, min(w, h) / 80)
-        let localMean = boxBlur(stretched, width: w, height: h, radius: localRadius)
-        let detailGain = 1.06 + Float(max(settings.contrast, 0.5) - 1.0) * 0.6
+        // 3. 局部背景（低频光照场）：差值基准，不参与压暗
+        let bgRadius = max(10, min(w, h) / 22)
+        let neutralBg = boxBlur(base, width: w, height: h, radius: bgRadius)
+
+        // 4. 由局部背景直方图估计纸面白点，计算「只抬不压」的背景抬升量
+        var bgHist = [Int](repeating: 0, count: 256)
+        for i in 0..<count { bgHist[min(255, max(0, Int(neutralBg[i])))] += 1 }
+        let paper = percentile(bgHist, count: count, fraction: 0.72,
+                               floorValue: 120, ceilValue: 250)
+        let lift: Float = settings.backgroundCleanup ? min(52, max(0, 240 - paper)) : 0
+
+        // 5. 以「抬升后的局部背景」为中心放大墨迹对比度；背景本身只抬不压
+        let extra: Float = settings.shadowRemoval ? 0.95 : 0.60
+        let k = 1.0 + Float(max(settings.contrast, 0.5) - 1.0) * 0.8 + extra
         let brightnessOffset = Float(settings.brightness) * 120.0
         var readable = [Float](repeating: 0, count: count)
         for i in 0..<count {
-            let v = localMean[i] + (stretched[i] - localMean[i]) * detailGain + brightnessOffset
-            readable[i] = min(255, max(0, v))
+            let targetBg = min(250, max(0, neutralBg[i] + lift))
+            readable[i] = min(255, max(0, targetBg + (base[i] - neutralBg[i]) * k + brightnessOffset))
         }
 
-        // 5. 轻度降噪
+        // 6. 轻度降噪
         if settings.denoise > 0.001 {
             let smooth = boxBlur(readable, width: w, height: h, radius: 1)
             let d = Float(settings.denoise) * 0.25
@@ -178,16 +152,16 @@ enum ImageProcessing {
             }
         }
 
-        // 6. 反锐化掩模：强化文字与线条边缘
+        // 7. 反锐化掩模：强化文字与线条边缘
         if settings.sharpness > 0.001 {
             let blurred = boxBlur(readable, width: w, height: h, radius: 1)
-            let k = Float(settings.sharpness) * 0.85
+            let ks = Float(settings.sharpness) * 0.85
             for i in 0..<count {
-                readable[i] = min(255, max(0, readable[i] + k * (readable[i] - blurred[i])))
+                readable[i] = min(255, max(0, readable[i] + ks * (readable[i] - blurred[i])))
             }
         }
 
-        // 7. 黑白模式：局部自适应阈值二值化（保留细笔画与抗锯齿）
+        // 8. 黑白模式：局部自适应阈值二值化（保留细笔画与抗锯齿）
         var binary: [Float]? = nil
         if settings.mode == .blackAndWhite {
             let radius = max(4, min(w, h) / 110)
@@ -201,15 +175,18 @@ enum ImageProcessing {
             binary = result
         }
 
-        // 8. 写回像素：彩色模式以明暗增量方式叠加，保留去黄后的纸色
+        // 9. 写回像素：彩色模式以明暗增量叠加，保留去黄后的纸色
         for i in 0..<count {
             let o = i * 4
+            let r = Float(bytes[o]) * wb[0]
+            let g = Float(bytes[o + 1]) * wb[1]
+            let b = Float(bytes[o + 2]) * wb[2]
             switch settings.mode {
             case .color:
-                let delta = readable[i] - stretched[i]
-                for c in 0..<3 {
-                    bytes[o + c] = UInt8(min(255, max(0, Float(bytes[o + c]) + delta)))
-                }
+                let delta = readable[i] - base[i]
+                bytes[o] = UInt8(min(255, max(0, r + delta)))
+                bytes[o + 1] = UInt8(min(255, max(0, g + delta)))
+                bytes[o + 2] = UInt8(min(255, max(0, b + delta)))
             case .grayscale:
                 let v = UInt8(min(255, max(0, readable[i])))
                 bytes[o] = v; bytes[o + 1] = v; bytes[o + 2] = v
@@ -237,12 +214,6 @@ enum ImageProcessing {
             }
         }
         return ceilValue
-    }
-
-    /// 已由系统 VisionKit 完成矫正的页面用较弱拉伸，普通照片用完整拉伸
-    private static func stretchStrength(settings: EnhancementSettings) -> Float {
-        if settings.shadowRemoval || settings.backgroundCleanup { return 1.0 }
-        return 0.72
     }
 
     /// 可分离滑动窗口均值滤波，O(宽×高)

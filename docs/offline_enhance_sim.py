@@ -4,12 +4,15 @@
 离线图像增强仿真测试台
 ----------------------
 用途：在 Windows 本机用 NumPy 等价复刻 iOS 端 ImageProcessing.enhance 的算法，
-对用户提供的真实样张直接产出「原图 / 旧版真机输出 / 新算法仿真」对比图与量化指标，
+对用户提供的真实样张直接产出「原图 / App 真机输出 / 新算法仿真」对比图与量化指标，
 从而在提交代码、推 CI、装真机之前就验证增强算法是否真的产生可见改善。
 
 这不是 UI 自动化测试：它只验证确定性的像素算法，不验证 VisionKit 相机、
-透视矫正与 SwiftUI 界面（那些必须在真机上验收）。但它能把「调参 → 装包 → 拍照 → 发图」
-的往返，压缩成「调参 → 本地仿真看图 → 确认后再出包」。
+透视矫正、方向识别与 SwiftUI 界面（那些必须在真机上验收）。但它能把
+「调参 → 装包 → 拍照 → 发图」的往返，压缩成「调参 → 本地仿真看图 → 确认后再出包」。
+
+算法（与 Swift 端一致）：局部背景归一化（只抬不压）+ 墨迹局部对比度放大。
+保证深色桌面/阴影不被压黑，浅色字迹被加深，避免全局拉伸的两极分化过冲。
 
 用法:
     python docs/offline_enhance_sim.py                     # 跑 docs/testdata 下全部样本
@@ -18,7 +21,7 @@
 输出:
     docs/testdata/sim_<name>.png        单张增强结果
     docs/testdata/sim_compare.png       三栏总对比图
-    stdout                             量化指标（亮度均值/标准差/暗像素占比）
+    stdout                             量化指标（亮度均值/标准差/暗占比/亮占比）
 """
 import os
 import sys
@@ -37,26 +40,20 @@ def box_blur(a, radius):
         return a.copy()
     h, w = a.shape
     p = np.pad(a, ((r, r), (r, r)), mode="edge").astype(np.float32)
-    c = np.cumsum(p, axis=0)
-    # 竖向窗口均值 (h+2r, w+2r) -> 取中心 h 行
-    def win(cs, axis, n):
-        z = np.zeros_like(cs)
-        z[:r + 1] = cs[:r + 1]
-        return cs
-    # 用积分图方式更简洁
+
     def integ(x, axis):
-        z = np.zeros((x.shape[0] + 1, x.shape[1]), dtype=np.float32) if axis == 0 else \
-            np.zeros((x.shape[0], x.shape[1] + 1), dtype=np.float32)
         if axis == 0:
+            z = np.zeros((x.shape[0] + 1, x.shape[1]), dtype=np.float32)
             z[1:] = np.cumsum(x, axis=0)
             out = z[2 * r + 1:] - z[:-(2 * r + 1)]
         else:
+            z = np.zeros((x.shape[0], x.shape[1] + 1), dtype=np.float32)
             z[:, 1:] = np.cumsum(x, axis=1)
             out = z[:, 2 * r + 1:] - z[:, :-(2 * r + 1)]
         return out / float(2 * r + 1)
-    tmp = integ(p, 1)          # (h+2r, w)
-    out = integ(tmp, 0)        # (h, w)
-    return out.astype(np.float32)
+
+    tmp = integ(p, 1)
+    return integ(tmp, 0).astype(np.float32)
 
 
 def percentile(hist, count, fraction, floor_v, ceil_v):
@@ -70,14 +67,14 @@ def percentile(hist, count, fraction, floor_v, ceil_v):
 
 
 def enhance(rgb, contrast=1.06, sharpness=0.35, denoise=0.10,
-            brightness=0.0, stretch_strength=1.0, mode="color"):
+            brightness=0.0, background_cleanup=True, shadow_removal=True,
+            mode="color"):
     """等价复刻 ImageProcessing.enhance；rgb 为 float32 [0,255] (h,w,3)"""
     img = rgb.astype(np.float32)
     h, w = img.shape[:2]
     r, g, b = img[..., 0], img[..., 1], img[..., 2]
     lum = 0.299 * r + 0.587 * g + 0.114 * b
     li = np.clip(lum, 0, 255).astype(np.int32).ravel()
-    hist = np.bincount(li, minlength=256)
     count = h * w
 
     # 1. 亮部白平衡
@@ -87,52 +84,38 @@ def enhance(rgb, contrast=1.06, sharpness=0.35, denoise=0.10,
         avg = np.array([r[m].mean(), g[m].mean(), b[m].mean()], dtype=np.float32)
         target = avg.mean()
         wb = np.clip(target / np.maximum(avg, 40), 0.78, 1.30)
-
-    # 2. 亮部主导的白点 / 全局低位黑点
-    # 深色背景占大面积时，全局百分位会被背景主导，导致纸面被压暗；
-    # 故白点只统计亮部像素（纸张），避免背景污染。
-    bright = li > 140
-    bcount = int(bright.sum())
-    if bcount > count * 0.05:
-        bhist = np.bincount(li[bright] - 0, minlength=256)
-        white = percentile(bhist, bcount, 0.55, 200, 252)
-        black = percentile(hist, count, 0.02, 6, 55)
-    else:
-        white = percentile(hist, count, 0.88, 190, 252)
-        black = percentile(hist, count, 0.03, 6, 90)
-    span = max(60.0, white - black)
-
-    # 3. 对比度拉伸
     rr, gg, bb = r * wb[0], g * wb[1], b * wb[2]
-    lum_wb = 0.299 * rr + 0.587 * gg + 0.114 * bb
-    tgt = np.clip((lum_wb - black) / span * 255.0, 0, 255)
-    mixed = lum_wb + (tgt - lum_wb) * stretch_strength
-    mixed = np.clip(mixed, 0, 255)
-    stretched = mixed
-    gain = np.clip(mixed / np.maximum(lum_wb, 1.0), 0.75, 1.55)
-    out_rgb = np.stack([rr * gain, gg * gain, bb * gain], axis=-1)
-    out_rgb = np.clip(out_rgb, 0, 255)
+    base = 0.299 * rr + 0.587 * gg + 0.114 * bb
 
-    # 4. 局部对比度
-    radius = max(3, min(w, h) // 80)
-    local = box_blur(stretched, radius)
-    detail_gain = 1.06 + (max(contrast, 0.5) - 1.0) * 0.6
+    # 3. 局部背景（低频光照场）
+    bg_radius = max(10, min(w, h) // 22)
+    neutral_bg = box_blur(base, bg_radius)
+
+    # 4. 纸面白点 → 只抬不压的背景抬升量
+    bgi = np.clip(neutral_bg, 0, 255).astype(np.int32).ravel()
+    bg_hist = np.bincount(bgi, minlength=256)
+    paper = percentile(bg_hist, bgi.size, 0.72, 120, 250)
+    lift = float(np.clip(240.0 - paper, 0, 52)) if background_cleanup else 0.0
+
+    # 5. 墨迹局部对比度放大
+    extra = 0.95 if shadow_removal else 0.60
+    k = 1.0 + (max(contrast, 0.5) - 1.0) * 0.8 + extra
     off = brightness * 120.0
-    readable = np.clip(local + (stretched - local) * detail_gain + off, 0, 255)
+    target_bg = np.clip(neutral_bg + lift, 0, 250)
+    readable = np.clip(target_bg + (base - neutral_bg) * k + off, 0, 255)
 
-    # 5. 降噪
+    # 6. 降噪
     if denoise > 0.001:
         sm = box_blur(readable, 1)
         d = denoise * 0.25
         readable = readable * (1 - d) + sm * d
 
-    # 6. 反锐化掩模
+    # 7. 反锐化掩模
     if sharpness > 0.001:
         bl = box_blur(readable, 1)
-        k = sharpness * 0.85
-        readable = np.clip(readable + k * (readable - bl), 0, 255)
+        readable = np.clip(readable + sharpness * 0.85 * (readable - bl), 0, 255)
 
-    # 7. 黑白二值化
+    # 8. 黑白二值化
     if mode == "blackAndWhite":
         rad = max(4, min(w, h) // 110)
         lo = box_blur(readable, rad)
@@ -140,13 +123,13 @@ def enhance(rgb, contrast=1.06, sharpness=0.35, denoise=0.10,
         delta = readable - th
         readable = np.where(delta < -9, 0, np.where(delta > 9, 255, (delta + 9) / 18 * 255))
 
-    # 8. 写回
+    # 9. 写回：彩色以明暗增量叠加保留纸色
     if mode == "color":
-        delta = readable - stretched
-        out_rgb = np.clip(out_rgb + delta[..., None], 0, 255)
+        delta = readable - base
+        out_rgb = np.stack([rr + delta, gg + delta, bb + delta], axis=-1)
     else:
         out_rgb = np.stack([readable, readable, readable], axis=-1)
-    return out_rgb.astype(np.uint8), stretched, readable
+    return np.clip(out_rgb, 0, 255).astype(np.uint8)
 
 
 def metrics(a):
@@ -182,7 +165,7 @@ def main():
         if scale < 1.0:
             base = np.asarray(Image.fromarray(base).resize(
                 (int(base.shape[1] * scale), int(base.shape[0] * scale))))
-        out, _, _ = enhance(base)
+        out = enhance(base)
         Image.fromarray(out).save(os.path.join(DATA, "sim_%s.png" % name))
         ma, mb = metrics(base), metrics(out)
         print("%-12s 原图: 均值%.1f 对比度%.1f 暗占比%.3f | 新增强: 均值%.1f 对比度%.1f 暗占比%.3f 亮占比%.3f"
@@ -191,7 +174,7 @@ def main():
         cols = [("原图(真实照片)", Image.fromarray(base)),
                 ("新算法仿真输出", Image.fromarray(out))]
         if app:
-            cols.insert(1, ("旧版真机输出", Image.open(app).convert("RGB")))
+            cols.insert(1, ("App真机输出", Image.open(app).convert("RGB")))
         tw = 360
         th = int(tw * base.shape[0] / base.shape[1])
         strip = Image.new("RGB", (tw * len(cols) + 10 * (len(cols) + 1), th + 44), (235, 235, 235))
