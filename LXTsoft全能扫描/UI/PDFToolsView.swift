@@ -248,9 +248,7 @@ struct PDFFileDetailView: View {
                 Button("取消", role: .cancel) {}
                 Button("保存") {
                     if !renameText.trimmingCharacters(in: .whitespaces).isEmpty {
-                        var updated = item
-                        updated.title = renameText
-                        store.renamePDFFile(updated)
+                        store.renamePDFFile(item, to: renameText)
                     }
                 }
             }
