@@ -23,9 +23,8 @@ enum DocumentDetector {
         rectangles.maximumObservations = 3
         rectangles.minimumConfidence = 0.20
         rectangles.minimumSize = 0.18
-        rectangles.minAspectRatio = 0.30
-        rectangles.maxAspectRatio = 3.5
-        rectangles.allowsUpsideDownRectangles = true
+        rectangles.minimumAspectRatio = 0.30
+        rectangles.maximumAspectRatio = 3.5
         if (try? handler.perform([rectangles])) != nil,
            let observations = rectangles.results as? [VNRectangleObservation],
            let best = observations.max(by: { $0.confidence < $1.confidence }) {
