@@ -75,10 +75,17 @@ struct EnhancementSettings: Codable, Equatable {
     var contrast: Double = 1.0          // 0.5 ... 2.0
     var sharpness: Double = 0.25        // 0 ... 1
     var denoise: Double = 0.15          // 0 ... 1
-    var shadowRemoval: Bool = true
-    var backgroundCleanup: Bool = true
+    var shadowRemoval: Bool = false
+    var backgroundCleanup: Bool = false
 
     static let `default` = EnhancementSettings()
+
+    /// 无损直通：用于系统 VisionKit 已完成矫正与增强的相机扫描件
+    static let passthrough = EnhancementSettings(
+        mode: .color, brightness: 0.0, contrast: 1.0,
+        sharpness: 0.0, denoise: 0.0,
+        shadowRemoval: false, backgroundCleanup: false
+    )
 
     var isDefault: Bool { self == .default }
 }

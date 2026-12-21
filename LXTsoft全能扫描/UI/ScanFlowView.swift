@@ -83,13 +83,13 @@ struct ScanFlowView: View {
         .sheet(isPresented: $showCamera) {
             DocumentCamera(onFinish: { images in
                 showCamera = false
-                importImages(images)
+                importImages(images, fromCamera: true)
             }, onCancel: { showCamera = false })
         }
         .sheet(isPresented: $showPhotoPicker) {
             PhotoPicker(selectionLimit: 0, onSelect: { images in
                 showPhotoPicker = false
-                importImages(images)
+                importImages(images, fromCamera: false)
             }, onCancel: { showPhotoPicker = false })
         }
         .sheet(item: $editingPageIndex) { selection in
@@ -256,7 +256,7 @@ struct ScanFlowView: View {
 
     // MARK: - 业务操作
 
-    private func importImages(_ images: [UIImage]) {
+    private func importImages(_ images: [UIImage], fromCamera: Bool) {
         guard !images.isEmpty else { return }
         let replacing = replacePageIndex
         replacePageIndex = nil
@@ -271,8 +271,11 @@ struct ScanFlowView: View {
                                            kind: .scan)
         }
         let docID = baseDoc.id
+        let importSettings: EnhancementSettings = fromCamera ? .passthrough : .default
         DispatchQueue.global(qos: .userInitiated).async {
-            let newPages = self.coordinator.importPages(images: images, documentID: docID)
+            let newPages = self.coordinator.importPages(images: images, documentID: docID,
+                                                        settings: importSettings,
+                                                        alreadyRectified: fromCamera)
             DispatchQueue.main.async {
                 var updated = self.currentDocument?.id == docID ? self.currentDocument! : baseDoc
                 if let idx = replacing, idx < updated.pages.count, !newPages.isEmpty {

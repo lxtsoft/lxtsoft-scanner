@@ -48,23 +48,28 @@ final class ScanCoordinator: ObservableObject {
                      replacePageID: UUID? = nil,
                      settings: EnhancementSettings = .default,
                      autoDetect: Bool = true,
-                     autoRotate: Bool = false) -> [ScanPage] {
+                     autoRotate: Bool = false,
+                     alreadyRectified: Bool = false) -> [ScanPage] {
         var result: [ScanPage] = []
         let total = max(images.count, 1)
         for (index, raw) in images.enumerated() {
             if cancelFlag { break }
             let original = ImageProcessing.normalized(raw)
             var rotation = 0
-            if autoRotate, let initialQuad = DocumentDetector.detectQuadrilateral(in: original) {
+            if !alreadyRectified && autoRotate, let initialQuad = DocumentDetector.detectQuadrilateral(in: original) {
                 rotation = inferRotation(image: original, quad: initialQuad)
             }
             let oriented = ImageProcessing.orientedBase(original, rotationDegrees: rotation)
-            let quad: Quadrilateral? = autoDetect ? (DocumentDetector.detectQuadrilateral(in: oriented) ?? .full) : .full
+            let quad: Quadrilateral? = alreadyRectified
+                ? nil
+                : (autoDetect ? (DocumentDetector.detectQuadrilateral(in: oriented) ?? .full) : .full)
             let pageID = replacePageID ?? UUID()
             do {
                 let originalName = try library.saveOriginal(original, documentID: documentID, pageID: pageID)
-                let enhanced = ImageProcessing.rebuildPage(original: original, quad: quad,
-                                                           rotationDegrees: rotation, settings: settings)
+                let enhanced = alreadyRectified
+                    ? ImageProcessing.enhance(oriented, settings: settings)
+                    : ImageProcessing.rebuildPage(original: original, quad: quad,
+                                                   rotationDegrees: rotation, settings: settings)
                 let enhancedName = try library.saveEnhanced(enhanced, documentID: documentID, pageID: pageID)
                 result.append(ScanPage(id: pageID,
                                        originalFileName: originalName,

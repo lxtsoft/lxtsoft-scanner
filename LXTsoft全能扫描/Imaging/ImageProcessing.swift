@@ -42,7 +42,7 @@ enum ImageProcessing {
     // MARK: - 透视矫正（基于 Accelerate/CPU 的确定性单应性逆映射）
 
     static func perspectiveCorrect(_ image: UIImage, quad: Quadrilateral?) -> UIImage {
-        guard let quad = quad, quad.isValid, let cgImage = image.cgImage else { return image }
+        guard let quad = quad, quad.isValid, quad != .full, let cgImage = image.cgImage else { return image }
 
         let srcW = cgImage.width
         let srcH = cgImage.height
@@ -191,37 +191,36 @@ enum ImageProcessing {
 
     static func enhance(_ image: UIImage, settings: EnhancementSettings) -> UIImage {
         guard let cgImage = image.cgImage else { return image }
-        var ci = CIImage(cgImage: cgImage)
-        let context = CIContext(options: [.useSoftwareRenderer: false])
+        // 无损直通：系统 VisionKit 已完成矫正的相机扫描件不做二次处理
+        if settings == .passthrough { return image }
 
-        // 阴影与不均匀照明校正
+        var ci = CIImage(cgImage: cgImage)
+        let context = CIContext()
+
+        // 阴影与不均匀照明校正；inputHighlightAmount 合法范围 0...1，默认 1.0，负值会导致画面异常发黑
         if settings.shadowRemoval || settings.backgroundCleanup {
             if let filter = CIFilter(name: "CIHighlightShadowAdjust") {
                 filter.setValue(ci, forKey: kCIInputImageKey)
-                filter.setValue(settings.shadowRemoval ? 0.75 : 0.0, forKey: "inputShadowAmount")
-                filter.setValue(settings.backgroundCleanup ? -0.12 : 0.0, forKey: "inputHighlightAmount")
+                filter.setValue(settings.shadowRemoval ? 0.30 : 0.0, forKey: "inputShadowAmount")
+                filter.setValue(settings.backgroundCleanup ? 0.88 : 1.0, forKey: "inputHighlightAmount")
                 if let out = filter.outputImage { ci = out }
             }
         }
-        if settings.backgroundCleanup, let doc = CIFilter(name: "CIDocumentEnhancement") {
-            doc.setValue(ci, forKey: kCIInputImageKey)
-            doc.setValue(0.65, forKey: "inputIntensity")
-            if let out = doc.outputImage { ci = out }
-        }
 
-        // 降噪
+        // 降噪（温和强度，保留文字笔画）
         if settings.denoise > 0.001, let noise = CIFilter(name: "CINoiseReduction") {
             noise.setValue(ci, forKey: kCIInputImageKey)
-            noise.setValue(settings.denoise * 0.08, forKey: "inputNoiseLevel")
-            noise.setValue(settings.sharpness * 0.25, forKey: "inputSharpness")
+            noise.setValue(settings.denoise * 0.03, forKey: "inputNoiseLevel")
+            noise.setValue(settings.sharpness * 0.10, forKey: "inputSharpness")
             if let out = noise.outputImage { ci = out }
         }
 
-        // 亮度、对比度、色彩模式
+        // 亮度、对比度、色彩模式；黑白采用高对比灰度而非硬二值化，避免细字断裂
         if let controls = CIFilter(name: "CIColorControls") {
             controls.setValue(ci, forKey: kCIInputImageKey)
             controls.setValue(settings.brightness, forKey: kCIInputBrightnessKey)
-            controls.setValue(settings.contrast, forKey: kCIInputContrastKey)
+            controls.setValue(settings.mode == .blackAndWhite ? max(settings.contrast, 1.25) : settings.contrast,
+                              forKey: kCIInputContrastKey)
             switch settings.mode {
             case .color:
                 controls.setValue(1.0, forKey: kCIInputSaturationKey)
@@ -231,22 +230,11 @@ enum ImageProcessing {
             if let out = controls.outputImage { ci = out }
         }
 
-        // 锐化
+        // 锐化（温和强度，避免文字光晕）
         if settings.sharpness > 0.001, let sharp = CIFilter(name: "CISharpenLuminance") {
             sharp.setValue(ci, forKey: kCIInputImageKey)
-            sharp.setValue(settings.sharpness * 1.4, forKey: kCIInputSharpnessKey)
+            sharp.setValue(settings.sharpness * 0.6, forKey: kCIInputSharpnessKey)
             if let out = sharp.outputImage { ci = out }
-        }
-
-        // 黑白二值化（内核不可用时保留高对比灰度）
-        if settings.mode == .blackAndWhite {
-            let source = "kernel vec4 binarize(__sample s) { " +
-                         "float l = dot(s.rgb, vec3(0.299, 0.587, 0.114)); " +
-                         "float v = step(0.55, l); return vec4(v, v, v, 1.0); }"
-            if let kernel = CIColorKernel(source: source),
-               let out = kernel.apply(extent: ci.extent, arguments: [ci]) {
-                ci = out
-            }
         }
 
         guard let outCG = context.createCGImage(ci, from: ci.extent) else { return image }
