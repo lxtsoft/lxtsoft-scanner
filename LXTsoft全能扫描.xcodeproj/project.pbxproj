@@ -77,6 +77,7 @@
 			isa = PBXGroup;
 			children = (
 				4CB43CF8866D4AFC839497A4 /* LXTsoft全能扫描 */,
+				51557D874D2540BE5D59BAEC /* Assets.xcassets */,
 				65FE5ECAB78651DB0740B29B /* Products */,
 			);
 			sourceTree = "<group>";
@@ -189,7 +190,6 @@
 			isa = PBXGroup;
 			children = (
 				6B2526D29EAC730FEBC73218 /* Info.plist */,
-				51557D874D2540BE5D59BAEC /* Assets.xcassets */,
 			);
 			name = "Resources";
 			path = "Resources";

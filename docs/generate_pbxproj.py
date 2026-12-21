@@ -26,7 +26,7 @@ def q(s: str) -> str:
 
 swift_files = sorted(p.relative_to(SRC).as_posix() for p in SRC.rglob("*.swift"))
 info_plist = "Resources/Info.plist"
-icon_path = "Resources/Assets.xcassets"
+icon_path = "Assets.xcassets"
 
 # 固定主对象 ID
 project_id = uid("project")
@@ -103,6 +103,7 @@ out(f"\t\t{main_group_id} = {{")
 out("\t\t\tisa = PBXGroup;")
 out("\t\t\tchildren = (")
 out(f"\t\t\t\t{src_group_id} /* {PRODUCT_NAME} */,")
+out(f"\t\t\t\t{icon_ref_id} /* Assets.xcassets */,")
 out(f"\t\t\t\t{products_group_id} /* Products */,")
 out("\t\t\t);")
 out("\t\t\tsourceTree = \"<group>\";")
@@ -135,7 +136,6 @@ for d in sorted(dir_group_ids):
             out(f"\t\t\t\t{swift_ref_ids[f]} /* {Path(f).name} */,")
     if d == "Resources":
         out(f"\t\t\t\t{info_ref_id} /* Info.plist */,")
-        out(f"\t\t\t\t{icon_ref_id} /* Assets.xcassets */,")
     out("\t\t\t);")
     out(f"\t\t\tname = {q(d)};")
     out(f"\t\t\tpath = {q(d)};")
