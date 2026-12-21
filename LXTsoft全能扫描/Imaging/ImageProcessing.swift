@@ -39,7 +39,7 @@ enum ImageProcessing {
         rotate(normalized(image), degrees: rotationDegrees)
     }
 
-    // MARK: - 透视矫正（Core Image 内建矫正，坐标系由文档分割成图明确定义）
+    // MARK: - 透视矫正（Core Image 内建矫正，坐标系由文档分割结果明确定义）
 
     static func perspectiveCorrect(_ image: UIImage, quad: Quadrilateral?) -> UIImage {
         guard let quad = quad, quad.isValid, quad != .full, let cgImage = image.cgImage else {
@@ -65,7 +65,8 @@ enum ImageProcessing {
 
     // MARK: - 智能文档增强
 
-    /// 背景光照场归一化（去阴影、去黄底、白底还原）+ 对比度 + 锐化 + 自适应二值化
+    /// 白平衡去黄 + 温和光照归一化 + 局部对比度与浅墨加深 + 反锐化掩模
+    /// 对浅色手写墨迹与非均匀光照的纸张尤其有效，避免简单提亮把文字洗白
     static func enhance(_ image: UIImage, settings: EnhancementSettings) -> UIImage {
         guard let cg = image.cgImage else { return image }
         if settings == .passthrough { return image }
@@ -73,8 +74,7 @@ enum ImageProcessing {
         let w0 = cg.width, h0 = cg.height
         guard w0 > 32, h0 > 32 else { return image }
 
-        // 限制处理分辨率，兼顾清晰度、速度与内存
-        let maxSide = 2800.0
+        let maxSide = 2400.0
         let factor = min(1.0, maxSide / Double(max(w0, h0)))
         let w = max(16, Int(round(Double(w0) * factor)))
         let h = max(16, Int(round(Double(h0) * factor)))
@@ -91,135 +91,164 @@ enum ImageProcessing {
         ctx.interpolationQuality = .high
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
 
-        // 1. 亮度图
+        // 1. 亮度与亮部白平衡统计（只统计亮部，避免文字颜色干扰）
         var gray = [Float](repeating: 0, count: count)
+        var sumR: Float = 0, sumG: Float = 0, sumB: Float = 0, brightN: Float = 0
         for i in 0..<count {
             let o = i * 4
-            gray[i] = 0.299 * Float(bytes[o]) + 0.587 * Float(bytes[o + 1]) + 0.114 * Float(bytes[o + 2])
+            let r = Float(bytes[o]), g = Float(bytes[o + 1]), b = Float(bytes[o + 2])
+            let lum = 0.299 * r + 0.587 * g + 0.114 * b
+            gray[i] = lum
+            if lum > 145 {
+                sumR += r; sumG += g; sumB += b; brightN += 1
+            }
+        }
+        var wb = [Float](repeating: 1.0, count: 3)
+        if brightN > Float(count) * 0.02 {
+            let avgR = sumR / brightN, avgG = sumG / brightN, avgB = sumB / brightN
+            let target = (avgR + avgG + avgB) / 3.0
+            wb[0] = min(1.35, max(0.72, target / max(avgR, 40)))
+            wb[1] = min(1.35, max(0.72, target / max(avgG, 40)))
+            wb[2] = min(1.35, max(0.72, target / max(avgB, 40)))
         }
 
-        // 2. 背景光照场估计：粗网格亮部统计（避开深色文字）+ 多轮平滑
-        let step = max(1, min(w, h) / 140)
+        // 2. 背景光照场估计：粗网格亮部均值 + 多轮平滑
+        let step = max(1, min(w, h) / 120)
         let bw = (w + step - 1) / step
         let bh = (h + step - 1) / step
         var bgSmall = [Float](repeating: 0, count: bw * bh)
         for by in 0..<bh {
-            let y0 = by * step
-            let y1 = min(y0 + step, h)
+            let y0 = by * step, y1 = min(y0 + step, h)
             for bx in 0..<bw {
-                let x0 = bx * step
-                let x1 = min(x0 + step, w)
-                var maxV: Float = 0
-                var sum: Float = 0
-                var n = 0
+                let x0 = bx * step, x1 = min(x0 + step, w)
+                var sum: Float = 0, n = 0, mx: Float = 0
                 for y in y0..<y1 {
                     let row = y * w
                     for x in x0..<x1 {
                         let v = gray[row + x]
-                        if v > maxV { maxV = v }
-                        sum += v
-                        n += 1
+                        if v > 140 { sum += v; n += 1 }
+                        if v > mx { mx = v }
                     }
                 }
-                let avg = n > 0 ? sum / Float(n) : 210
-                bgSmall[by * bw + bx] = 0.65 * maxV + 0.35 * avg
+                let brightAvg = n > 0 ? sum / Float(n) : max(mx, 120)
+                bgSmall[by * bw + bx] = n > 0 ? (0.25 * mx + 0.75 * brightAvg) : max(mx, 120)
             }
         }
-        let smoothRadius = max(2, min(bw, bh) / 22)
-        var bgSmooth = boxBlur(bgSmall, width: bw, height: bh, radius: smoothRadius)
-        bgSmooth = boxBlur(bgSmooth, width: bw, height: bh, radius: smoothRadius)
-        bgSmooth = boxBlur(bgSmooth, width: bw, height: bh, radius: max(1, smoothRadius / 2))
+        let blurR = max(2, min(bw, bh) / 20)
+        var bgSmooth = boxBlur(bgSmall, width: bw, height: bh, radius: blurR)
+        bgSmooth = boxBlur(bgSmooth, width: bw, height: bh, radius: blurR)
+        bgSmooth = boxBlur(bgSmooth, width: bw, height: bh, radius: 1)
 
-        // 3. 逐像素背景除法归一化：将不均匀光照与阴影拉平为干净白底
-        let normalizeStrength: Float = settings.backgroundCleanup ? 1.0 : (settings.shadowRemoval ? 0.75 : 0.0)
-        let contrastGain = Float(max(settings.contrast, 0.5))
-        let brightnessOffset = Float(settings.brightness) * 180.0
-        var enhanced = [Float](repeating: 0, count: count)
-        var gains = [Float](repeating: 1.0, count: count)
-
+        // 3. 温和背景归一化 + 白平衡；高光保护避免把已发亮的纸面继续推白
+        let normStrength: Float = settings.backgroundCleanup ? 0.85 : (settings.shadowRemoval ? 0.60 : 0.0)
+        var normalized = [Float](repeating: 0, count: count)
         for y in 0..<h {
             let gy = min(Float(y) / Float(step) - 0.5, Float(bh - 1))
-            let y0 = max(0, Int(floor(gy)))
-            let y1 = min(bh - 1, y0 + 1)
-            let fy = max(0, min(1, gy - Float(y0)))
+            let y0i = max(0, Int(floor(gy))), y1i = min(bh - 1, y0i + 1)
+            let fy = max(0, min(1, gy - Float(y0i)))
             for x in 0..<w {
                 let gx = min(Float(x) / Float(step) - 0.5, Float(bw - 1))
-                let x0 = max(0, Int(floor(gx)))
-                let x1 = min(bw - 1, x0 + 1)
-                let fx = max(0, min(1, gx - Float(x0)))
-                let b00 = bgSmooth[y0 * bw + x0]
-                let b10 = bgSmooth[y0 * bw + x1]
-                let b01 = bgSmooth[y1 * bw + x0]
-                let b11 = bgSmooth[y1 * bw + x1]
-                let bg = (b00 * (1 - fx) + b10 * fx) * (1 - fy) + (b01 * (1 - fx) + b11 * fx) * fy
-                let safeBG = max(bg, 55)
-                let rawGain = min(2.8, max(0.65, 232.0 / safeBG))
-                let gain = 1.0 + (rawGain - 1.0) * normalizeStrength
-                let idx = y * w + x
-                gains[idx] = gain
-                let normalized = gray[idx] * gain
-                enhanced[idx] = min(255, max(0, (normalized - 128) * contrastGain + 128 + brightnessOffset))
+                let x0i = max(0, Int(floor(gx))), x1i = min(bw - 1, x0i + 1)
+                let fx = max(0, min(1, gx - Float(x0i)))
+                let bg = (bgSmooth[y0i * bw + x0i] * (1 - fx) + bgSmooth[y0i * bw + x1i] * fx) * (1 - fy)
+                       + (bgSmooth[y1i * bw + x0i] * (1 - fx) + bgSmooth[y1i * bw + x1i] * fx) * fy
+                let rawGain = min(1.55, max(0.85, 222.0 / max(bg, 60)))
+                let gain = 1.0 + (rawGain - 1.0) * normStrength
+                let idx = y * w + x, o = idx * 4
+                var lum: Float = 0
+                for c in 0..<3 {
+                    let src = Float(bytes[o + c])
+                    var v = src * wb[c] * gain
+                    let guardFactor = min(1.0, max(0.0, (242.0 - src) / 55.0))
+                    v = src + (v - src) * (0.35 + 0.65 * guardFactor)
+                    v = min(255, max(0, v))
+                    bytes[o + c] = UInt8(v)
+                    lum += (c == 0 ? 0.299 : (c == 1 ? 0.587 : 0.114)) * v
+                }
+                normalized[idx] = lum
             }
         }
 
-        // 4. 轻度降噪，抑制拍摄噪点与斑纹
+        // 4. 局部对比度增强 + 浅墨加深曲线（核心：把淡字从浅色纸面中拉出来）
+        let localRadius = max(3, min(w, h) / 80)
+        let localMean = boxBlur(normalized, width: w, height: h, radius: localRadius)
+        let detailGain = 1.15 + Float(max(settings.contrast, 0.5)) * 0.45
+        let curveMix: Float = (settings.backgroundCleanup || settings.shadowRemoval) ? 1.0 : 0.35
+        let brightnessOffset = Float(settings.brightness) * 140.0
+        var readable = [Float](repeating: 0, count: count)
+        for i in 0..<count {
+            let v = normalized[i]
+            let m = localMean[i]
+            var out = m + (v - m) * detailGain
+            let curved = inkToneCurve(out)
+            out = out * (1 - curveMix) + curved * curveMix + brightnessOffset
+            readable[i] = min(255, max(0, out))
+        }
+
+        // 5. 轻度降噪
         if settings.denoise > 0.001 {
-            let smooth = boxBlur(enhanced, width: w, height: h, radius: 1)
-            let d = Float(settings.denoise) * 0.35
+            let smooth = boxBlur(readable, width: w, height: h, radius: 1)
+            let d = Float(settings.denoise) * 0.25
             for i in 0..<count {
-                enhanced[i] = enhanced[i] * (1 - d) + smooth[i] * d
+                readable[i] = readable[i] * (1 - d) + smooth[i] * d
             }
         }
 
-        // 5. 轻度反锐化掩模：增强文字边缘清晰度而不产生明显光晕
+        // 6. 反锐化掩模：强化文字与线条边缘
         if settings.sharpness > 0.001 {
-            let blurred = boxBlur(enhanced, width: w, height: h, radius: 1)
-            let k = Float(settings.sharpness) * 0.9
+            let blurred = boxBlur(readable, width: w, height: h, radius: 1)
+            let k = Float(settings.sharpness) * 1.25
             for i in 0..<count {
-                enhanced[i] = min(255, max(0, enhanced[i] + k * (enhanced[i] - blurred[i])))
+                readable[i] = min(255, max(0, readable[i] + k * (readable[i] - blurred[i])))
             }
         }
 
-        // 6. 黑白模式：局部自适应阈值二值化（保留细笔画与抗锯齿）
+        // 7. 黑白模式：局部自适应阈值二值化（保留细笔画与抗锯齿）
         var binary: [Float]? = nil
         if settings.mode == .blackAndWhite {
             let radius = max(4, min(w, h) / 110)
-            let localMean = boxBlur(enhanced, width: w, height: h, radius: radius)
+            let local = boxBlur(readable, width: w, height: h, radius: radius)
             var result = [Float](repeating: 255, count: count)
             for i in 0..<count {
-                let threshold = min(215, max(55, localMean[i] * 0.90))
-                let delta = enhanced[i] - threshold
-                result[i] = delta < -8 ? 0 : (delta > 8 ? 255 : (delta + 8) / 16 * 255)
+                let threshold = min(220, max(55, local[i] * 0.93 + 4))
+                let delta = readable[i] - threshold
+                result[i] = delta < -9 ? 0 : (delta > 9 ? 255 : (delta + 9) / 18 * 255)
             }
             binary = result
         }
 
-        // 7. 写回像素
+        // 8. 写回像素：彩色模式以明暗增量方式叠加，保留去黄后的纸色
         for i in 0..<count {
             let o = i * 4
             switch settings.mode {
             case .color:
-                let g = gains[i]
+                let delta = readable[i] - normalized[i]
                 for c in 0..<3 {
-                    let v = Float(bytes[o + c]) * g
-                    bytes[o + c] = UInt8(min(255, max(0, (v - 128) * contrastGain + 128 + brightnessOffset)))
+                    bytes[o + c] = UInt8(min(255, max(0, Float(bytes[o + c]) + delta)))
                 }
             case .grayscale:
-                let v = UInt8(min(255, max(0, enhanced[i])))
-                bytes[o] = v
-                bytes[o + 1] = v
-                bytes[o + 2] = v
+                let v = UInt8(min(255, max(0, readable[i])))
+                bytes[o] = v; bytes[o + 1] = v; bytes[o + 2] = v
             case .blackAndWhite:
-                let v = UInt8(min(255, max(0, binary?[i] ?? enhanced[i])))
-                bytes[o] = v
-                bytes[o + 1] = v
-                bytes[o + 2] = v
+                let v = UInt8(min(255, max(0, binary?[i] ?? readable[i])))
+                bytes[o] = v; bytes[o + 1] = v; bytes[o + 2] = v
             }
             bytes[o + 3] = 255
         }
 
         guard let outCG = ctx.makeImage() else { return image }
         return UIImage(cgImage: outCG, scale: image.scale, orientation: .up)
+    }
+
+    /// 分段色调曲线：压深中间调与浅墨（130~215），保护 225+ 纸白
+    private static func inkToneCurve(_ v: Float) -> Float {
+        if v <= 80 { return v * 0.65 }
+        if v <= 130 { return 52 + (v - 80) * 34.0 / 50.0 }
+        if v <= 165 { return 86 + (v - 130) * 26.0 / 35.0 }
+        if v <= 195 { return 112 + (v - 165) * 46.0 / 30.0 }
+        if v <= 215 { return 158 + (v - 195) * 40.0 / 20.0 }
+        if v <= 232 { return 198 + (v - 215) * 37.0 / 17.0 }
+        return 235 + (v - 232) * 15.0 / 23.0
     }
 
     /// 可分离滑动窗口均值滤波，O(宽×高)

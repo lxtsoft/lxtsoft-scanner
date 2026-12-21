@@ -60,16 +60,16 @@ final class ScanCoordinator: ObservableObject {
                 rotation = inferRotation(image: original, quad: initialQuad)
             }
             let oriented = ImageProcessing.orientedBase(original, rotationDegrees: rotation)
-            let quad: Quadrilateral? = alreadyRectified
-                ? nil
-                : (autoDetect ? (DocumentDetector.detectQuadrilateral(in: oriented) ?? .full) : .full)
+            let quad: Quadrilateral? = autoDetect
+                ? (alreadyRectified
+                    ? DocumentDetector.refineFullFrameEdges(in: oriented)
+                    : (DocumentDetector.detectQuadrilateral(in: oriented) ?? .full))
+                : .full
             let pageID = replacePageID ?? UUID()
             do {
                 let originalName = try library.saveOriginal(original, documentID: documentID, pageID: pageID)
-                let enhanced = alreadyRectified
-                    ? ImageProcessing.enhance(oriented, settings: settings)
-                    : ImageProcessing.rebuildPage(original: original, quad: quad,
-                                                   rotationDegrees: rotation, settings: settings)
+                let enhanced = ImageProcessing.rebuildPage(original: original, quad: quad,
+                                                           rotationDegrees: rotation, settings: settings)
                 let enhancedName = try library.saveEnhanced(enhanced, documentID: documentID, pageID: pageID)
                 result.append(ScanPage(id: pageID,
                                        originalFileName: originalName,

@@ -275,6 +275,8 @@ struct ScanFlowView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             let newPages = self.coordinator.importPages(images: images, documentID: docID,
                                                         settings: importSettings,
+                                                        autoDetect: true,
+                                                        autoRotate: !fromCamera,
                                                         alreadyRectified: fromCamera)
             DispatchQueue.main.async {
                 var updated = self.currentDocument?.id == docID ? self.currentDocument! : baseDoc
