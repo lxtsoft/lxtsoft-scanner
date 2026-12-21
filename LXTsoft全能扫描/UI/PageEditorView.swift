@@ -71,7 +71,7 @@ struct PageEditorView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("对比说明")
                             .font(.system(size: 15, weight: .semibold))
-                        Text("左侧为校正裁剪后的原始图像（未增强），右侧为当前增强版本。拖动分割线或放大可查看同一区域；一键恢复原图将重置所有增强与裁剪参数，原始照片文件始终保留。")
+                        Text("左侧为原始照片（仅校正方向，未裁切与增强），右侧为当前增强版本。拖动分割线或放大可查看同一区域；一键恢复原图将重置所有增强与裁剪参数，原始照片文件始终保留。")
                             .font(.system(size: 13))
                             .foregroundColor(AppTheme.textSecondary)
                     }
@@ -172,8 +172,7 @@ struct PageEditorView: View {
                 DispatchQueue.main.async { self.isApplying = false }
                 return
             }
-            let oriented = ImageProcessing.orientedBase(original, rotationDegrees: page.rotationDegrees)
-            let base = ImageProcessing.perspectiveCorrect(oriented, quad: page.quad)
+            let base = ImageProcessing.orientedBase(original, rotationDegrees: page.rotationDegrees)
             let enhanced = LocalLibrary.shared.loadPageImage(document: draft, page: page)
                 ?? ImageProcessing.rebuildPage(original: original, quad: page.quad,
                                                rotationDegrees: page.rotationDegrees,
@@ -210,8 +209,7 @@ struct PageEditorView: View {
                 DispatchQueue.main.async { self.isApplying = false }
                 return
             }
-            let oriented = ImageProcessing.orientedBase(original, rotationDegrees: page.rotationDegrees)
-            let base = ImageProcessing.perspectiveCorrect(oriented, quad: page.quad)
+            let base = ImageProcessing.orientedBase(original, rotationDegrees: page.rotationDegrees)
             let enhanced = ImageProcessing.rebuildPage(original: original, quad: page.quad,
                                                        rotationDegrees: page.rotationDegrees,
                                                        settings: page.settings)

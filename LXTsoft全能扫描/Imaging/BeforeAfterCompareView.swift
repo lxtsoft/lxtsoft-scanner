@@ -28,12 +28,6 @@ struct BeforeAfterCompareView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Picker("对比方式", selection: $mode) {
-                ForEach(CompareMode.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(SegmentedPickerStyle())
-            .padding(.horizontal)
-
             GeometryReader { geo in
                 Group {
                     if mode == .split {
@@ -84,6 +78,25 @@ struct BeforeAfterCompareView: View {
             .clipped()
 
             VStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    Button("拖动分割") { mode = .split }
+                        .font(.system(size: 14, weight: mode == .split ? .semibold : .regular))
+                        .foregroundColor(mode == .split ? AppTheme.primary : AppTheme.textSecondary)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 14)
+                        .background(mode == .split ? AppTheme.primarySoft : Color.gray.opacity(0.10))
+                        .cornerRadius(8)
+                    Button("左右并排") { mode = .sideBySide }
+                        .font(.system(size: 14, weight: mode == .sideBySide ? .semibold : .regular))
+                        .foregroundColor(mode == .sideBySide ? AppTheme.primary : AppTheme.textSecondary)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 14)
+                        .background(mode == .sideBySide ? AppTheme.primarySoft : Color.gray.opacity(0.10))
+                        .cornerRadius(8)
+                    Spacer()
+                }
+                .padding(.horizontal)
+
                 HStack {
                     Text("原图")
                         .font(.caption).foregroundColor(AppTheme.textSecondary)

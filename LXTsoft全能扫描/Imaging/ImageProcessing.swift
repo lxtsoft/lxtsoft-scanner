@@ -172,7 +172,7 @@ enum ImageProcessing {
         // 4. 局部对比度增强 + 浅墨加深曲线（核心：把淡字从浅色纸面中拉出来）
         let localRadius = max(3, min(w, h) / 80)
         let localMean = boxBlur(normalized, width: w, height: h, radius: localRadius)
-        let detailGain = 1.15 + Float(max(settings.contrast, 0.5)) * 0.45
+        let detailGain = 1.02 + Float(max(settings.contrast, 0.5)) * 0.30
         let curveMix: Float = (settings.backgroundCleanup || settings.shadowRemoval) ? 1.0 : 0.35
         let brightnessOffset = Float(settings.brightness) * 140.0
         var readable = [Float](repeating: 0, count: count)
@@ -197,7 +197,7 @@ enum ImageProcessing {
         // 6. 反锐化掩模：强化文字与线条边缘
         if settings.sharpness > 0.001 {
             let blurred = boxBlur(readable, width: w, height: h, radius: 1)
-            let k = Float(settings.sharpness) * 1.25
+            let k = Float(settings.sharpness) * 0.85
             for i in 0..<count {
                 readable[i] = min(255, max(0, readable[i] + k * (readable[i] - blurred[i])))
             }

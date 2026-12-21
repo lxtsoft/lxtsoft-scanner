@@ -81,9 +81,10 @@ struct ScanFlowView: View {
         })
         .navigationTitle("文件扫描")
         .sheet(isPresented: $showCamera) {
-            DocumentCamera(onFinish: { images in
+            ManualDocumentCamera(onFinish: { images in
                 showCamera = false
-                importImages(images, fromCamera: true)
+                // 原生相机返回未经处理的镜头原片，与相册导入走同一条检测/矫正/增强链路
+                importImages(images, fromCamera: false)
             }, onCancel: { showCamera = false })
         }
         .sheet(isPresented: $showPhotoPicker) {
