@@ -55,7 +55,7 @@ enum PDFEngine {
             }
             for index in 0..<source.pageCount {
                 if let page = source.page(at: index) {
-                    output.append(page)
+                    output.insert(page, at: output.pageCount)
                 }
             }
         }
@@ -72,8 +72,8 @@ enum PDFEngine {
         for spec in specs where spec.sourceIndex >= 0 && spec.sourceIndex < source.pageCount {
             guard let page = source.page(at: spec.sourceIndex) else { continue }
             let normalized = ((spec.rotation % 360) + 360) % 360
-            page.rotation = Int32(normalized)
-            output.append(page)
+            page.rotation = normalized
+            output.insert(page, at: output.pageCount)
         }
         guard output.pageCount > 0 else { throw ProcessingError.unsupportedPageOperation }
         return output.dataRepresentation() ?? Data()
@@ -120,7 +120,7 @@ enum PDFEngine {
                 compressedImage.draw(in: bounds)
             }
             if let singleDoc = PDFDocument(data: singlePageData), let newPage = singleDoc.page(at: 0) {
-                output.append(newPage)
+                output.insert(newPage, at: output.pageCount)
             }
             progress?(Double(index + 1) / Double(total))
         }

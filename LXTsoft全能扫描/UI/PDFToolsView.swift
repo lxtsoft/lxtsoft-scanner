@@ -242,40 +242,53 @@ struct PDFFileDetailView: View {
     @State private var showDeleteConfirm = false
 
     var body: some View {
-        List {
-            Section(header: Text("文件信息")) {
-                HStack {
-                    Image(systemName: "doc.fill")
-                        .foregroundColor(AppTheme.primary)
-                    VStack(alignment: .leading) {
-                        Text(item.title).font(.system(size: 16, weight: .semibold))
-                        Text("\(item.pageCount) 页 · \(FormatHelper.fileSize(item.fileSize))")
-                            .font(.system(size: 12))
-                            .foregroundColor(AppTheme.textSecondary)
+        contentWithSheets
+            .alert("重命名", isPresented: $showRename) {
+                TextField("文件名", text: $renameText)
+                Button("取消", role: .cancel) {}
+                Button("保存") {
+                    if !renameText.trimmingCharacters(in: .whitespaces).isEmpty {
+                        var updated = item
+                        updated.title = renameText
+                        store.renamePDFFile(updated)
                     }
                 }
-                Button("预览 PDF") { showPreview = true }
-                Button("分享 / 导出") { shareItems = [item.fileURL]; showShare = true }
             }
-
-            Section(header: Text("页面操作")) {
-                Button("页面排序 / 旋转 / 删除 / 拆分") { showPageManager = true }
-                NavigationLink("重新排版页面尺寸") {
-                    PDFRepageView(item: item)
+            .alert("确认删除", isPresented: $showDeleteConfirm) {
+                Button("取消", role: .cancel) {}
+                Button("删除", role: .destructive) {
+                    store.deletePDFFile(item)
+                    presentationMode.wrappedValue.dismiss()
                 }
+            } message: {
+                Text("将从「我的文件」中移除「\(item.title)」并删除对应本地文件。")
             }
-
-            Section(header: Text("压缩")) {
-                Text("压缩会按所选质量重新编码页面图像，可能造成画质下降；原文件保留，不会覆盖。")
-                    .font(.system(size: 12))
-                    .foregroundColor(AppTheme.textSecondary)
-                Picker("压缩质量", selection: $quality) {
-                    ForEach(PDFCompressionQuality.allCases) { Text($0.rawValue).tag($0) }
-                }
-                Button("开始压缩并另存") { compress() }
-                    .buttonStyle(SecondaryButtonStyle())
+            .alert(isPresented: $showMessage) {
+                Alert(title: Text("压缩结果"), message: Text(message ?? ""), dismissButton: .default(Text("确定")))
             }
+    }
 
+    private var contentWithSheets: some View {
+        baseContent
+            .sheet(isPresented: $showPreview) {
+                PDFPreviewView(url: item.fileURL, title: item.title)
+            }
+            .sheet(isPresented: $showPageManager) {
+                NavigationView { PDFPageManagerView(item: item) }
+            }
+            .sheet(isPresented: $showShare) {
+                ShareSheet(items: shareItems)
+            }
+            .overlay(Group {
+                if isBusy { ProcessingOverlay(title: "正在处理 PDF", progress: progress, cancel: nil) }
+            })
+    }
+
+    private var baseContent: some View {
+        List {
+            fileInfoSection
+            pageOperationSection
+            compressSection
             Section {
                 Button("重命名") { renameText = item.title; showRename = true }
                 Button("删除此 PDF", role: .destructive) { showDeleteConfirm = true }
@@ -284,34 +297,44 @@ struct PDFFileDetailView: View {
         .listStyle(InsetGroupedListStyle())
         .navigationTitle("PDF 操作")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showPreview) { PDFPreviewView(url: item.fileURL, title: item.title) }
-        .sheet(isPresented: $showPageManager) { NavigationView { PDFPageManagerView(item: item) } }
-        .sheet(isPresented: $showShare) { ShareSheet(items: shareItems) }
-        .overlay(Group {
-            if isBusy { ProcessingOverlay(title: "正在处理 PDF", progress: progress, cancel: nil) }
-        })
-        .alert("重命名", isPresented: $showRename) {
-            TextField("文件名", text: $renameText)
-            Button("取消", role: .cancel) {}
-            Button("保存") {
-                if !renameText.trimmingCharacters(in: .whitespaces).isEmpty {
-                    var updated = item
-                    updated.title = renameText
-                    store.renamePDFFile(updated)
+    }
+
+    private var fileInfoSection: some View {
+        Section(header: Text("文件信息")) {
+            HStack {
+                Image(systemName: "doc.fill")
+                    .foregroundColor(AppTheme.primary)
+                VStack(alignment: .leading) {
+                    Text(item.title).font(.system(size: 16, weight: .semibold))
+                    Text("\(item.pageCount) 页 · \(FormatHelper.fileSize(item.fileSize))")
+                        .font(.system(size: 12))
+                        .foregroundColor(AppTheme.textSecondary)
                 }
             }
+            Button("预览 PDF") { showPreview = true }
+            Button("分享 / 导出") { shareItems = [item.fileURL]; showShare = true }
         }
-        .alert("确认删除", isPresented: $showDeleteConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) {
-                store.deletePDFFile(item)
-                presentationMode.wrappedValue.dismiss()
+    }
+
+    private var pageOperationSection: some View {
+        Section(header: Text("页面操作")) {
+            Button("页面排序 / 旋转 / 删除 / 拆分") { showPageManager = true }
+            NavigationLink("重新排版页面尺寸") {
+                PDFRepageView(item: item)
             }
-        } message: {
-            Text("将从「我的文件」中移除「\(item.title)」并删除对应本地文件。")
         }
-        .alert(isPresented: $showMessage) {
-            Alert(title: Text("压缩结果"), message: Text(message ?? ""), dismissButton: .default(Text("确定")))
+    }
+
+    private var compressSection: some View {
+        Section(header: Text("压缩")) {
+            Text("压缩会按所选质量重新编码页面图像，可能造成画质下降；原文件保留，不会覆盖。")
+                .font(.system(size: 12))
+                .foregroundColor(AppTheme.textSecondary)
+            Picker("压缩质量", selection: $quality) {
+                ForEach(PDFCompressionQuality.allCases) { Text($0.rawValue).tag($0) }
+            }
+            Button("开始压缩并另存") { compress() }
+                .buttonStyle(SecondaryButtonStyle())
         }
     }
 
@@ -330,7 +353,7 @@ struct PDFFileDetailView: View {
                                                   isCancelled: { false })
                 let (name, outURL) = try LocalLibrary.shared.saveExportData(data, baseName: item.title, ext: "pdf")
                 DispatchQueue.main.async {
-                    _ = self.store.registerExportedPDF(name: name, title: title,
+                    _ = self.store.registerExportedPDF(name: name, title: item.title,
                                                        pageCount: PDFEngine.pageCount(of: outURL), fileURL: outURL)
                     self.isBusy = false
                     self.progress = nil

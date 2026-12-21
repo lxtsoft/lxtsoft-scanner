@@ -187,7 +187,7 @@ struct DocumentDetailView: View {
                                 store.updateDocument(updated)
                                },
                                onReplacePhoto: {
-                                replaceIndex = idx
+                                replaceIndex = selection.id
                                 editingIndex = nil
                                 showReplacePicker = true
                                })

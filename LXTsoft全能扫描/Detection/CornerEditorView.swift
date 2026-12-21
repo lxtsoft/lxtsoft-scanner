@@ -10,6 +10,18 @@ struct CornerEditorView: View {
 
     private let pointSize: CGFloat = 30
 
+    init(image: UIImage, quad: Binding<Quadrilateral?>,
+         onAutoDetect: @escaping () -> Void,
+         onReset: @escaping () -> Void) {
+        self.image = image
+        self._quad = Binding(
+            get: { quad.wrappedValue ?? .full },
+            set: { quad.wrappedValue = $0 }
+        )
+        self.onAutoDetect = onAutoDetect
+        self.onReset = onReset
+    }
+
     var body: some View {
         GeometryReader { geo in
             let scale = min(geo.size.width / max(image.size.width, 1),

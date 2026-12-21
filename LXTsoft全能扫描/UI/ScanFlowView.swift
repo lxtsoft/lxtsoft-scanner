@@ -101,7 +101,7 @@ struct ScanFlowView: View {
                                     store.updateDocument(updated)
                                    },
                                    onReplacePhoto: {
-                                    replacePageIndex = idx
+                                    replacePageIndex = selection.id
                                     editingPageIndex = nil
                                     showPhotoPicker = true
                                    })

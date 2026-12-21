@@ -14,7 +14,8 @@ enum DocumentDetector {
         } catch {
             return nil
         }
-        guard let rectangle = request.results?.first as? VNRectangleFeature else {
+        guard let observations = request.results as? [VNRectangleObservation],
+              let rectangle = observations.first else {
             return nil
         }
         // Vision 坐标原点在左下；转换为 UIKit 原点在左上的归一化坐标
