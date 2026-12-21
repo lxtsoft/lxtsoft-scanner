@@ -74,7 +74,7 @@ struct BeforeAfterCompareView: View {
                         }
                 )
             }
-            .frame(height: 390)
+            .frame(height: 260)
             .clipped()
 
             VStack(spacing: 8) {
