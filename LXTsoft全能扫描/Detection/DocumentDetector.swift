@@ -47,7 +47,7 @@ enum DocumentDetector {
     /// 对已矫正的满幅图像做边缘吸附，把不齐的纸张边裁齐
     static func refineFullFrameEdges(in image: UIImage) -> Quadrilateral? {
         guard let cg = image.cgImage else { return nil }
-        let maxSide = 600
+        let maxSide = 600.0
         let factor = min(1.0, maxSide / Double(max(cg.width, cg.height)))
         let w = max(32, Int(round(Double(cg.width) * factor)))
         let h = max(32, Int(round(Double(cg.height) * factor)))
@@ -60,7 +60,7 @@ enum DocumentDetector {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else {
             return nil
         }
-        ctx.interpolationQuality = .medium
+        ctx.interpolationQuality = CGInterpolationQuality.medium
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
 
         var lum = [Float](repeating: 0, count: count)
@@ -131,7 +131,7 @@ enum DocumentDetector {
     /// Otsu 亮区分割 + 四边直线拟合，用于 Vision 检测失败的深色背景场景
     private static func detectByLuminance(in image: UIImage) -> Quadrilateral? {
         guard let cg = image.cgImage else { return nil }
-        let maxSide = 400
+        let maxSide = 400.0
         let factor = min(1.0, maxSide / Double(max(cg.width, cg.height)))
         let w = max(32, Int(round(Double(cg.width) * factor)))
         let h = max(32, Int(round(Double(cg.height) * factor)))
@@ -144,7 +144,7 @@ enum DocumentDetector {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else {
             return nil
         }
-        ctx.interpolationQuality = .medium
+        ctx.interpolationQuality = CGInterpolationQuality.medium
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
 
         var lum = [Float](repeating: 0, count: count)
@@ -193,7 +193,9 @@ enum DocumentDetector {
         var rightX = [Float](), rightY = [Float]()
         for y in 0..<h {
             var xs: [Int] = []
-            for x in 0..<w where mask[y * w + x] { xs.append(x) }
+            for x in 0..<w {
+                if mask[y * w + x] { xs.append(x) }
+            }
             if xs.count >= w / 8 {
                 let lo = xs[xs.count / 20]
                 let hi = xs[xs.count - xs.count / 20 - 1]
@@ -206,7 +208,9 @@ enum DocumentDetector {
         var botX = [Float](), botY = [Float]()
         for x in 0..<w {
             var ys: [Int] = []
-            for y in 0..<h where mask[y * w + x] { ys.append(y) }
+            for y in 0..<h {
+                if mask[y * w + x] { ys.append(y) }
+            }
             if ys.count >= h / 8 {
                 let lo = ys[ys.count / 20]
                 let hi = ys[ys.count - ys.count / 20 - 1]
