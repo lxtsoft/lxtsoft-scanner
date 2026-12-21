@@ -227,12 +227,12 @@ common_proj = [
     ("GCC_NO_COMMON_BLOCKS", "YES"),
     ("IPHONEOS_DEPLOYMENT_TARGET", "15.0"),
     ("SDKROOT", "iphoneos"),
-    ("SWIFT_OPTIMIZATION_LEVEL", "-Onone"),
+    ("SWIFT_OPTIMIZATION_LEVEL", '"-Onone"'),
 ]
 out("/* Begin XCBuildConfiguration section */")
 for cfg_id, cfg_name, extra in [
     (debug_proj_id, "Debug", [("DEBUG_INFORMATION_FORMAT", "dwarf"), ("ENABLE_TESTABILITY", "YES"), ("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "DEBUG")]),
-    (release_proj_id, "Release", [("DEBUG_INFORMATION_FORMAT", "dwarf-with-dsym"), ("SWIFT_COMPILATION_MODE", "wholemodule"), ("SWIFT_OPTIMIZATION_LEVEL", "-O")]),
+    (release_proj_id, "Release", [("DEBUG_INFORMATION_FORMAT", "dwarf-with-dsym"), ("SWIFT_COMPILATION_MODE", "wholemodule"), ("SWIFT_OPTIMIZATION_LEVEL", '"-O"')]),
 ]:
     out(f"\t\t{cfg_id} /* {cfg_name} */ = {{")
     out("\t\t\tisa = XCBuildConfiguration;")
@@ -255,14 +255,14 @@ common_target = [
     ("LD_RUNPATH_SEARCH_PATHS", '"$(inherited) @executable_path/Frameworks"'),
     ("MARKETING_VERSION", "1.0"),
     ("PRODUCT_BUNDLE_IDENTIFIER", BUNDLE_ID),
-    ("PRODUCT_NAME", "$(TARGET_NAME)"),
+    ("PRODUCT_NAME", '"$(TARGET_NAME)"'),
     ("SWIFT_EMIT_LOC_STRINGS", "YES"),
     ("SWIFT_VERSION", "5.0"),
     ("TARGETED_DEVICE_FAMILY", "1"),
 ]
 for cfg_id, cfg_name, extra in [
-    (debug_target_id, "Debug", [("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "DEBUG"), ("SWIFT_OPTIMIZATION_LEVEL", "-Onone")]),
-    (release_target_id, "Release", [("SWIFT_COMPILATION_MODE", "wholemodule"), ("SWIFT_OPTIMIZATION_LEVEL", "-O")]),
+    (debug_target_id, "Debug", [("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "DEBUG"), ("SWIFT_OPTIMIZATION_LEVEL", '"-Onone"')]),
+    (release_target_id, "Release", [("SWIFT_COMPILATION_MODE", "wholemodule"), ("SWIFT_OPTIMIZATION_LEVEL", '"-O"')]),
 ]:
     out(f"\t\t{cfg_id} /* {cfg_name} */ = {{")
     out("\t\t\tisa = XCBuildConfiguration;")
