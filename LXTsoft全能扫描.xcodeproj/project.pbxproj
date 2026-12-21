@@ -114,6 +114,7 @@
 				E1FA9CA1FFA411FEEC66D676 /* TabRouter.swift */,
 			);
 			name = "App";
+			path = "App";
 			sourceTree = "<group>";
 		};
 		8CD6A237D7DC9014284865B1 /* Capture */ = {
@@ -125,6 +126,7 @@
 				265EFB29E24AC2FC6BE8C397 /* ShareSheet.swift */,
 			);
 			name = "Capture";
+			path = "Capture";
 			sourceTree = "<group>";
 		};
 		4912C07FB3BF6B97D90A676D /* Detection */ = {
@@ -134,6 +136,7 @@
 				936809577051EF75F0ED6E05 /* DocumentDetector.swift */,
 			);
 			name = "Detection";
+			path = "Detection";
 			sourceTree = "<group>";
 		};
 		7D7A5549E5723FCCC57E80D1 /* Imaging */ = {
@@ -143,6 +146,7 @@
 				2879EC929E5D01B99B95DBD6 /* ImageProcessing.swift */,
 			);
 			name = "Imaging";
+			path = "Imaging";
 			sourceTree = "<group>";
 		};
 		682B49DF4A99DAF90AB071D5 /* Models */ = {
@@ -151,6 +155,7 @@
 				5062C72868B3D1C335E2C4B9 /* ScanModels.swift */,
 			);
 			name = "Models";
+			path = "Models";
 			sourceTree = "<group>";
 		};
 		F01008C5EE13486C20B94AFA /* Office */ = {
@@ -159,6 +164,7 @@
 				25DEF7E118FEBA1BF454032F /* OfficeConversion.swift */,
 			);
 			name = "Office";
+			path = "Office";
 			sourceTree = "<group>";
 		};
 		F10662110870BB74622E1757 /* PDF */ = {
@@ -167,6 +173,7 @@
 				7BB75F44398A6A929AB108BC /* PDFEngine.swift */,
 			);
 			name = "PDF";
+			path = "PDF";
 			sourceTree = "<group>";
 		};
 		B25CD51942CC0581376BEEDD /* Print */ = {
@@ -175,6 +182,7 @@
 				7380615BBAE0C08E946D9B6B /* PrintLayout.swift */,
 			);
 			name = "Print";
+			path = "Print";
 			sourceTree = "<group>";
 		};
 		70A23EA4F2207274B622C7EE /* Resources */ = {
@@ -184,6 +192,7 @@
 				51557D874D2540BE5D59BAEC /* AppIcon.appiconset */,
 			);
 			name = "Resources";
+			path = "Resources";
 			sourceTree = "<group>";
 		};
 		F88EF0B43A36AE8A0D299348 /* Storage */ = {
@@ -193,6 +202,7 @@
 				CD691302716B371F34BC7DDE /* ScanCoordinator.swift */,
 			);
 			name = "Storage";
+			path = "Storage";
 			sourceTree = "<group>";
 		};
 		D9AD232FBC53B2527C176ADD /* UI */ = {
@@ -208,6 +218,7 @@
 				E61E3616498DE18C787BB151 /* ScanFlowView.swift */,
 			);
 			name = "UI";
+			path = "UI";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */

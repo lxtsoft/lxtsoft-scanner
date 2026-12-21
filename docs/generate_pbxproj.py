@@ -138,6 +138,7 @@ for d in sorted(dir_group_ids):
         out(f"\t\t\t\t{icon_ref_id} /* AppIcon.appiconset */,")
     out("\t\t\t);")
     out(f"\t\t\tname = {q(d)};")
+    out(f"\t\t\tpath = {q(d)};")
     out("\t\t\tsourceTree = \"<group>\";")
     out("\t\t};")
 out("/* End PBXGroup section */")
