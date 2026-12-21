@@ -69,54 +69,10 @@ enum DocumentDetector {
             lum[i] = 0.299 * Float(bytes[o]) + 0.587 * Float(bytes[o + 1]) + 0.114 * Float(bytes[o + 2])
         }
 
-        func bestOffset(_ candidate: (Float) -> Float) -> Float {
-            var bestDelta: Float = 0
-            var bestScore: Float = -1
-            var d: Float = -0.025
-            while d <= 0.0251 {
-                let score = candidate(d)
-                if score > bestScore { bestScore = score; bestDelta = d }
-                d += 0.0025
-            }
-            return abs(bestDelta) < 0.004 || abs(bestDelta) > 0.028 ? 0 : bestDelta
-        }
-
-        let top = bestOffset { delta in
-            let y = min(max(Int((0.5 + delta) * Float(h)), 3), h - 4)
-            var s: Float = 0
-            for k in 0..<24 {
-                let x = Int((0.05 + 0.90 * Float(k) / 23.0) * Float(w))
-                s += abs(lum[(y + 2) * w + x] - lum[(y - 2) * w + x])
-            }
-            return s
-        }
-        let bottom = bestOffset { delta in
-            let y = min(max(Int((1.0 - delta) * Float(h)), 3), h - 4)
-            var s: Float = 0
-            for k in 0..<24 {
-                let x = Int((0.05 + 0.90 * Float(k) / 23.0) * Float(w))
-                s += abs(lum[(y + 2) * w + x] - lum[(y - 2) * w + x])
-            }
-            return s
-        }
-        let left = bestOffset { delta in
-            let x = min(max(Int((0.5 + delta) * Float(w)), 3), w - 4)
-            var s: Float = 0
-            for k in 0..<24 {
-                let y = Int((0.05 + 0.90 * Float(k) / 23.0) * Float(h))
-                s += abs(lum[y * w + x + 2] - lum[y * w + x - 2])
-            }
-            return s
-        }
-        let right = bestOffset { delta in
-            let x = min(max(Int((1.0 - delta) * Float(w)), 3), w - 4)
-            var s: Float = 0
-            for k in 0..<24 {
-                let y = Int((0.05 + 0.90 * Float(k) / 23.0) * Float(h))
-                s += abs(lum[y * w + x + 2] - lum[y * w + x - 2])
-            }
-            return s
-        }
+        let top = bestEdgeOffset(.top, lum: lum, w: w, h: h)
+        let bottom = bestEdgeOffset(.bottom, lum: lum, w: w, h: h)
+        let left = bestEdgeOffset(.left, lum: lum, w: w, h: h)
+        let right = bestEdgeOffset(.right, lum: lum, w: w, h: h)
 
         if top == 0 && bottom == 0 && left == 0 && right == 0 { return .full }
         let quad = Quadrilateral(
@@ -126,6 +82,68 @@ enum DocumentDetector {
             bl: CodablePoint(x: Double(left), y: Double(1 - bottom))
         )
         return plausible(quad) ? quad : .full
+    }
+
+    private enum Edge { case top, bottom, left, right }
+
+    private static func bestEdgeOffset(_ edge: Edge, lum: [Float], w: Int, h: Int) -> Float {
+        var bestDelta: Float = 0
+        var bestScore: Float = -1
+        for step in -10...10 {
+            let delta = Float(step) * 0.0025
+            let score: Float
+            switch edge {
+            case .top:
+                let y = clampIndex(Int((0.5 + delta) * Float(h)), low: 3, high: h - 4)
+                score = verticalEdgeScore(lum: lum, w: w, h: h, y: y)
+            case .bottom:
+                let y = clampIndex(Int((1.0 - delta) * Float(h)), low: 3, high: h - 4)
+                score = verticalEdgeScore(lum: lum, w: w, h: h, y: y)
+            case .left:
+                let x = clampIndex(Int((0.5 + delta) * Float(w)), low: 3, high: w - 4)
+                score = horizontalEdgeScore(lum: lum, w: w, h: h, x: x)
+            case .right:
+                let x = clampIndex(Int((1.0 - delta) * Float(w)), low: 3, high: w - 4)
+                score = horizontalEdgeScore(lum: lum, w: w, h: h, x: x)
+            }
+            if score > bestScore {
+                bestScore = score
+                bestDelta = delta
+            }
+        }
+        if bestDelta > -0.004 && bestDelta < 0.004 { return 0 }
+        if bestDelta < -0.028 || bestDelta > 0.028 { return 0 }
+        return bestDelta
+    }
+
+    private static func clampIndex(_ value: Int, low: Int, high: Int) -> Int {
+        if value < low { return low }
+        if value > high { return high }
+        return value
+    }
+
+    private static func verticalEdgeScore(lum: [Float], w: Int, h: Int, y: Int) -> Float {
+        var score: Float = 0
+        let yUp = y + 2
+        let yDown = y - 2
+        for k in 0..<24 {
+            let frac = Float(k) / 23.0
+            let x = Int((0.05 + 0.90 * frac) * Float(w))
+            score += Swift.abs(lum[yUp * w + x] - lum[yDown * w + x])
+        }
+        return score
+    }
+
+    private static func horizontalEdgeScore(lum: [Float], w: Int, h: Int, x: Int) -> Float {
+        var score: Float = 0
+        let xRight = x + 2
+        let xLeft = x - 2
+        for k in 0..<24 {
+            let frac = Float(k) / 23.0
+            let y = Int((0.05 + 0.90 * frac) * Float(h))
+            score += Swift.abs(lum[y * w + xRight] - lum[y * w + xLeft])
+        }
+        return score
     }
 
     /// Otsu 亮区分割 + 四边直线拟合，用于 Vision 检测失败的深色背景场景
