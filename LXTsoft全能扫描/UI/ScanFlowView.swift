@@ -271,7 +271,7 @@ struct ScanFlowView: View {
                                            kind: .scan)
         }
         let docID = baseDoc.id
-        let importSettings: EnhancementSettings = fromCamera ? .passthrough : .default
+        let importSettings: EnhancementSettings = .default
         DispatchQueue.global(qos: .userInitiated).async {
             let newPages = self.coordinator.importPages(images: images, documentID: docID,
                                                         settings: importSettings,

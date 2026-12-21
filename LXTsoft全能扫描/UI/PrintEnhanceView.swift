@@ -9,8 +9,8 @@ struct PrintEnhanceView: View {
     @State private var workingDoc: ScanDocument? = nil
     @State private var editingIndex: PageSelection? = nil
     @State private var enhanceSettings = EnhancementSettings(
-        mode: .color, brightness: 0.0, contrast: 1.12,
-        sharpness: 0.35, denoise: 0.15,
+        mode: .color, brightness: 0.0, contrast: 1.10,
+        sharpness: 0.45, denoise: 0.10,
         shadowRemoval: true, backgroundCleanup: true
     )
     @State private var printSettings = PrintSettings.default

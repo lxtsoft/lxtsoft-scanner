@@ -194,7 +194,7 @@ struct PageEditorView: View {
 
     private func applyChanges(restoreOriginal: Bool = false) {
         if restoreOriginal {
-            draftPage.settings = .default
+            draftPage.settings = .passthrough
             draftPage.quad = nil
             draftPage.rotationDegrees = 0
             LocalLibrary.shared.removeEnhanced(documentID: draft.id, fileName: draftPage.enhancedFileName)

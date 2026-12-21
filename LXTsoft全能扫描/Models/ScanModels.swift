@@ -72,11 +72,11 @@ enum ScanMode: String, Codable, CaseIterable, Identifiable {
 struct EnhancementSettings: Codable, Equatable {
     var mode: ScanMode = .color
     var brightness: Double = 0.0        // -0.5 ... 0.5
-    var contrast: Double = 1.0          // 0.5 ... 2.0
-    var sharpness: Double = 0.25        // 0 ... 1
-    var denoise: Double = 0.15          // 0 ... 1
-    var shadowRemoval: Bool = false
-    var backgroundCleanup: Bool = false
+    var contrast: Double = 1.06         // 0.5 ... 2.0
+    var sharpness: Double = 0.35        // 0 ... 1
+    var denoise: Double = 0.10          // 0 ... 1
+    var shadowRemoval: Bool = true
+    var backgroundCleanup: Bool = true
 
     static let `default` = EnhancementSettings()
 
