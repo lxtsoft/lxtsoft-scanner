@@ -60,11 +60,11 @@ final class ScanCoordinator: ObservableObject {
                 rotation = inferRotation(image: original, quad: initialQuad)
             }
             let oriented = ImageProcessing.orientedBase(original, rotationDegrees: rotation)
-            let quad: Quadrilateral? = autoDetect
-                ? (alreadyRectified
-                    ? DocumentDetector.refineFullFrameEdges(in: oriented)
-                    : (DocumentDetector.detectQuadrilateral(in: oriented) ?? .full))
-                : .full
+            // 系统文档相机已完成实时边缘检测与透视矫正，此处不再做二次几何处理，
+            // 以免重复裁切/变形；仅保留轻量清晰化增强。
+            let quad: Quadrilateral? = alreadyRectified
+                ? nil
+                : (autoDetect ? (DocumentDetector.detectQuadrilateral(in: oriented) ?? .full) : .full)
             let pageID = replacePageID ?? UUID()
             do {
                 let originalName = try library.saveOriginal(original, documentID: documentID, pageID: pageID)

@@ -87,6 +87,13 @@ struct EnhancementSettings: Codable, Equatable {
         shadowRemoval: false, backgroundCleanup: false
     )
 
+    /// 系统 VisionKit 相机已输出规整白底页面：只做轻量清晰化，不做背景归一化，避免把整页调灰
+    static let scanClean = EnhancementSettings(
+        mode: .color, brightness: 0.0, contrast: 1.08,
+        sharpness: 0.45, denoise: 0.08,
+        shadowRemoval: false, backgroundCleanup: false
+    )
+
     var isDefault: Bool { self == .default }
 }
 

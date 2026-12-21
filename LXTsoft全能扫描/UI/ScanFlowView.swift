@@ -7,6 +7,7 @@ struct ScanFlowView: View {
 
     @State private var currentDocument: ScanDocument? = nil
     @State private var showCamera = false
+    @State private var showRawCamera = false
     @State private var showPhotoPicker = false
     @State private var editingPageIndex: PageSelection? = nil
     @State private var replacePageIndex: Int? = nil
@@ -29,7 +30,7 @@ struct ScanFlowView: View {
                                     .font(.system(size: 26))
                                 Text("相机拍摄扫描")
                                     .font(.system(size: 15, weight: .semibold))
-                                Text("多页连续拍摄")
+                                Text("自动抓取四角")
                                     .font(.system(size: 12))
                                     .opacity(0.8)
                             }
@@ -48,7 +49,7 @@ struct ScanFlowView: View {
                                     .font(.system(size: 26))
                                 Text("相册导入")
                                     .font(.system(size: 15, weight: .semibold))
-                                Text("支持多张照片")
+                                Text("自动裁边增强")
                                     .font(.system(size: 12))
                                     .opacity(0.8)
                             }
@@ -57,6 +58,26 @@ struct ScanFlowView: View {
                             .foregroundColor(AppTheme.primary)
                             .cornerRadius(AppTheme.cornerRadius)
                         }
+                    }
+                    .padding(.horizontal)
+
+                    Button(action: {
+                        replacePageIndex = nil
+                        showRawCamera = true
+                    }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "camera.aperture")
+                            Text("原生相机（保留镜头原片，可手动四角裁剪）")
+                                .font(.system(size: 13))
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12))
+                        }
+                        .foregroundColor(AppTheme.textSecondary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(AppTheme.card)
+                        .cornerRadius(10)
                     }
                     .padding(.horizontal)
 
@@ -81,16 +102,21 @@ struct ScanFlowView: View {
         })
         .navigationTitle("文件扫描")
         .sheet(isPresented: $showCamera) {
-            ManualDocumentCamera(onFinish: { images in
+            DocumentCamera(onFinish: { images in
                 showCamera = false
-                // 原生相机返回未经处理的镜头原片，与相册导入走同一条检测/矫正/增强链路
-                importImages(images, fromCamera: false)
+                importImages(images, source: .visionKit)
             }, onCancel: { showCamera = false })
+        }
+        .sheet(isPresented: $showRawCamera) {
+            ManualDocumentCamera(onFinish: { images in
+                showRawCamera = false
+                importImages(images, source: .rawCamera)
+            }, onCancel: { showRawCamera = false })
         }
         .sheet(isPresented: $showPhotoPicker) {
             PhotoPicker(selectionLimit: 0, onSelect: { images in
                 showPhotoPicker = false
-                importImages(images, fromCamera: false)
+                importImages(images, source: .library)
             }, onCancel: { showPhotoPicker = false })
         }
         .sheet(item: $editingPageIndex) { selection in
@@ -257,7 +283,13 @@ struct ScanFlowView: View {
 
     // MARK: - 业务操作
 
-    private func importImages(_ images: [UIImage], fromCamera: Bool) {
+    private enum ImageSource {
+        case visionKit   // 系统文档相机：已完成实时边缘检测与透视矫正
+        case rawCamera   // 原生相机：保留镜头原片，需完整检测/矫正/增强
+        case library     // 相册导入：完整检测/矫正/增强
+    }
+
+    private func importImages(_ images: [UIImage], source: ImageSource) {
         guard !images.isEmpty else { return }
         let replacing = replacePageIndex
         replacePageIndex = nil
@@ -272,13 +304,15 @@ struct ScanFlowView: View {
                                            kind: .scan)
         }
         let docID = baseDoc.id
-        let importSettings: EnhancementSettings = .default
+        let importSettings: EnhancementSettings = (source == .visionKit) ? .scanClean : .default
+        let alreadyRectified = (source == .visionKit)
+        let autoRotate = (source != .visionKit)
         DispatchQueue.global(qos: .userInitiated).async {
             let newPages = self.coordinator.importPages(images: images, documentID: docID,
                                                         settings: importSettings,
                                                         autoDetect: true,
-                                                        autoRotate: !fromCamera,
-                                                        alreadyRectified: fromCamera)
+                                                        autoRotate: autoRotate,
+                                                        alreadyRectified: alreadyRectified)
             DispatchQueue.main.async {
                 var updated = self.currentDocument?.id == docID ? self.currentDocument! : baseDoc
                 if let idx = replacing, idx < updated.pages.count, !newPages.isEmpty {
