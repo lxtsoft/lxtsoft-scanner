@@ -251,4 +251,161 @@ enum ImageProcessing {
         let corrected = perspectiveCorrect(base, quad: quad)
         return enhance(corrected, settings: settings)
     }
+
+    // MARK: - 内容方向自动转正（判据由 docs/offline_enhance_sim.py 离线验证）
+
+    /// 无损地把「文字躺倒」的照片转正：仅做 90° 像素重排，不做裁切或增强。
+    /// 覆盖系统文档相机与相册导入两条链路，解决拍摄/持机方向导致的文字竖排躺倒。
+    static func autoOrientIfNeeded(_ image: UIImage) -> UIImage {
+        let degrees = detectContentRotationDegrees(image)
+        return degrees == 0 ? image : bitmapRotated(image, degrees: degrees)
+    }
+
+    /// 基于笔画高频投影判断内容方向，返回需逆时针旋转的角度：0 / 90 / 270。
+    /// 文字横排正立时列投影能量小；躺倒时列投影显著大于行投影（约 3 倍）。
+    /// 阈值 1.35 留死区避免临界抖动；90/270 由「行首对齐整齐度」择优选定。
+    static func detectContentRotationDegrees(_ image: UIImage) -> Int {
+        guard let cg = image.cgImage else { return 0 }
+        let side = 256.0
+        let scale = min(1.0, side / Double(max(cg.width, cg.height)))
+        let tw = max(16, Int(round(Double(cg.width) * scale)))
+        let th = max(16, Int(round(Double(cg.height) * scale)))
+        let n = tw * th
+        let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: n * 4)
+        defer { buf.deallocate() }
+        guard let ctx = CGContext(data: buf, width: tw, height: th,
+                                  bitsPerComponent: 8, bytesPerRow: tw * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else {
+            return 0
+        }
+        ctx.interpolationQuality = CGInterpolationQuality.medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: tw, height: th))
+
+        var gray = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            let o = i * 4
+            gray[i] = 0.299 * Float(buf[o]) + 0.587 * Float(buf[o + 1]) + 0.114 * Float(buf[o + 2])
+        }
+        let radius = max(6, min(tw, th) / 16)
+        let low = boxBlur(gray, width: tw, height: th, radius: radius)
+        var signed = [Float](repeating: 0, count: n)   // 有符号高频：投影能量判据
+        var absHigh = [Float](repeating: 0, count: n)   // 无符号高频：行首对齐判据
+        for i in 0..<n {
+            let d = gray[i] - low[i]
+            signed[i] = d
+            absHigh[i] = abs(d)
+        }
+
+        // 中心 60% 区域，避开桌面纹理与纸张边缘
+        let y0 = Int(Double(th) * 0.20), y1 = Int(Double(th) * 0.80)
+        let x0 = Int(Double(tw) * 0.20), x1 = Int(Double(tw) * 0.80)
+        let ch = max(1, y1 - y0), cw = max(1, x1 - x0)
+
+        var rowEnergy: Float = 0
+        for y in y0..<y1 {
+            var s: Float = 0
+            for x in x0..<x1 { s += signed[y * tw + x] }
+            rowEnergy += abs(s / Float(cw))
+        }
+        rowEnergy /= Float(ch)
+        var colEnergy: Float = 0
+        for x in x0..<x1 {
+            var s: Float = 0
+            for y in y0..<y1 { s += signed[y * tw + x] }
+            colEnergy += abs(s / Float(ch))
+        }
+        colEnergy /= Float(cw)
+
+        if colEnergy <= rowEnergy * 1.35 { return 0 }
+
+        let s90 = leadInstability(absHigh: absHigh, w: tw, h: th, ccw: true)
+        let s270 = leadInstability(absHigh: absHigh, w: tw, h: th, ccw: false)
+        return s90 <= s270 ? 90 : 270
+    }
+
+    /// 旋转后「每行墨迹起点」的标准差：文字正立时行首对齐整齐，标准差小。
+    private static func leadInstability(absHigh: [Float], w: Int, h: Int, ccw: Bool) -> Float {
+        var hist = [Int](repeating: 0, count: 256)
+        for v in absHigh { hist[min(255, max(0, Int(v)))] += 1 }
+        let target = Int(Double(absHigh.count) * 0.80)
+        var acc = 0
+        var threshold: Float = 0
+        for t in 0..<256 {
+            acc += hist[t]
+            if acc >= target { threshold = Float(t); break }
+        }
+        let newH = w, newW = h
+        var starts = [Float]()
+        starts.reserveCapacity(newH)
+        for dy in 0..<newH {
+            var inkCount = 0
+            var first = -1
+            for dx in 0..<newW {
+                let srcIdx: Int = ccw
+                    ? dx * w + (w - 1 - dy)
+                    : (h - 1 - dx) * w + dy
+                if absHigh[srcIdx] > threshold {
+                    inkCount += 1
+                    if first < 0 { first = dx }
+                }
+            }
+            if inkCount > 3, first >= 0 { starts.append(Float(first)) }
+        }
+        guard starts.count >= 5 else { return 0 }
+        var mean: Float = 0
+        for s in starts { mean += s }
+        mean /= Float(starts.count)
+        var variance: Float = 0
+        for s in starts { variance += (s - mean) * (s - mean) }
+        return sqrt(variance / Float(starts.count))
+    }
+
+    /// 明确的位图像素旋转：90 = 逆时针 90°，270 = 顺时针 90°，180 = 上下翻转。
+    /// 不依赖 CGContext 坐标系手性，方向由像素映射唯一确定，便于与离线仿真台等价验证。
+    private static func bitmapRotated(_ image: UIImage, degrees: Int) -> UIImage {
+        let angle = ((degrees % 360) + 360) % 360
+        if angle == 0 { return image }
+        guard angle == 90 || angle == 180 || angle == 270, let cg = image.cgImage else { return image }
+        let w = cg.width, h = cg.height
+        let n = w * h
+        let src = UnsafeMutablePointer<UInt8>.allocate(capacity: n * 4)
+        defer { src.deallocate() }
+        guard let sctx = CGContext(data: src, width: w, height: h,
+                                    bitsPerComponent: 8, bytesPerRow: w * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else {
+            return image
+        }
+        sctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        let dw = (angle == 180) ? w : h
+        let dh = (angle == 180) ? h : w
+        let dst = UnsafeMutablePointer<UInt8>.allocate(capacity: dw * dh * 4)
+        defer { dst.deallocate() }
+        for dy in 0..<dh {
+            for dx in 0..<dw {
+                var sx = 0, sy = 0
+                if angle == 90 {
+                    sx = w - 1 - dy; sy = dx
+                } else if angle == 270 {
+                    sx = dy; sy = h - 1 - dx
+                } else {
+                    sx = w - 1 - dx; sy = h - 1 - dy
+                }
+                let so = (sy * w + sx) * 4
+                let doff = (dy * dw + dx) * 4
+                dst[doff] = src[so]
+                dst[doff + 1] = src[so + 1]
+                dst[doff + 2] = src[so + 2]
+                dst[doff + 3] = src[so + 3]
+            }
+        }
+        guard let dctx = CGContext(data: dst, width: dw, height: dh,
+                                    bitsPerComponent: 8, bytesPerRow: dw * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+              let out = dctx.makeImage() else { return image }
+        return UIImage(cgImage: out, scale: image.scale, orientation: .up)
+    }
 }

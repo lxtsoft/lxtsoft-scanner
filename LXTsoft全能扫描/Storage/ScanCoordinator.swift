@@ -54,11 +54,11 @@ final class ScanCoordinator: ObservableObject {
         let total = max(images.count, 1)
         for (index, raw) in images.enumerated() {
             if cancelFlag { break }
-            let original = ImageProcessing.normalized(raw)
-            var rotation = 0
-            if !alreadyRectified && autoRotate, let initialQuad = DocumentDetector.detectQuadrilateral(in: original) {
-                rotation = inferRotation(image: original, quad: initialQuad)
-            }
+            // 方向归一化：EXIF 烘焙 + 内容方向自动转正（文字躺倒时旋转 90°）。
+            // 基于笔画投影判据，覆盖系统文档相机与相册导入两条链路，
+            // 替代原先依赖四边形长宽比、在真实场景频繁失效的 inferRotation。
+            let original = ImageProcessing.autoOrientIfNeeded(ImageProcessing.normalized(raw))
+            let rotation = 0
             let oriented = ImageProcessing.orientedBase(original, rotationDegrees: rotation)
             // 系统文档相机已完成实时边缘检测与透视矫正，此处不再做二次几何处理，
             // 以免重复裁切/变形；仅保留轻量清晰化增强。
