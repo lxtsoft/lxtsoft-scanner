@@ -91,14 +91,21 @@ enum ImageProcessing {
         ctx.interpolationQuality = .high
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
 
-        // 1. 灰度直方图 + 亮部白平衡统计
+        // 1. 灰度直方图 + 亮部直方图 + 亮部白平衡统计
         var hist = [Int](repeating: 0, count: 256)
+        var brightHist = [Int](repeating: 0, count: 256)
+        var brightCount = 0
         var sumR: Float = 0, sumG: Float = 0, sumB: Float = 0, brightN: Float = 0
         for i in 0..<count {
             let o = i * 4
             let r = Float(bytes[o]), g = Float(bytes[o + 1]), b = Float(bytes[o + 2])
             let lum = 0.299 * r + 0.587 * g + 0.114 * b
-            hist[min(255, max(0, Int(lum)))] += 1
+            let bin = min(255, max(0, Int(lum)))
+            hist[bin] += 1
+            if lum > 140 {
+                brightHist[bin] += 1
+                brightCount += 1
+            }
             if lum > 170 {
                 sumR += r; sumG += g; sumB += b; brightN += 1
             }
@@ -112,9 +119,22 @@ enum ImageProcessing {
             wb[2] = min(1.30, max(0.78, target / max(avgB, 40)))
         }
 
-        // 2. 由直方图百分位确定纸白与墨黑
-        let whitePoint = percentile(hist, count: count, fraction: 0.88, floorValue: 190, ceilValue: 252)
-        let blackPoint = percentile(hist, count: count, fraction: 0.03, floorValue: 6, ceilValue: 90)
+        // 2. 亮部主导的白点与全局低位黑点
+        // 深色背景占大面积时，全局百分位会被背景主导，导致纸面被压暗；
+        // 故白点只统计亮部像素（纸张），避免背景污染。
+        let whitePoint: Float
+        let blackPoint: Float
+        if Double(brightCount) > Double(count) * 0.05 {
+            whitePoint = percentile(brightHist, count: brightCount, fraction: 0.55,
+                                    floorValue: 200, ceilValue: 252)
+            blackPoint = percentile(hist, count: count, fraction: 0.02,
+                                    floorValue: 6, ceilValue: 55)
+        } else {
+            whitePoint = percentile(hist, count: count, fraction: 0.88,
+                                    floorValue: 190, ceilValue: 252)
+            blackPoint = percentile(hist, count: count, fraction: 0.03,
+                                    floorValue: 6, ceilValue: 90)
+        }
         let span = max(60, whitePoint - blackPoint)
 
         // 3. 白平衡 + 对比度拉伸；以灰度增益施加到 RGB，保留去黄后的纸色
