@@ -1,0 +1,49 @@
+name: 构建未签名 IPA（LXTsoft全能扫描）
+
+# 推送 main 分支时自动触发，也支持在 Actions 页面手动触发
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: 云端 macOS 编译并打包未签名 IPA
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: 拉取源码
+        uses: actions/checkout@v4
+
+      - name: 查看 Xcode 与 SDK 版本
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcodebuild -list -project "LXTsoft全能扫描.xcodeproj"
+
+      - name: 编译未签名 .app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project "LXTsoft全能扫描.xcodeproj" \
+            -scheme "LXTsoft全能扫描" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: 打包为未签名 IPA
+        run: bash docs/package_unsigned_ipa.sh
+
+      - name: 上传 IPA 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: LXTsoftScan-unsigned-ipa
+          path: artifacts/LXTsoftScan-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

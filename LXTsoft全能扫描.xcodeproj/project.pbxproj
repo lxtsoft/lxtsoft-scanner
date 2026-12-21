@@ -1,0 +1,409 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+/* Begin PBXBuildFile section */
+		25D77C2C17BFDBC229D87BD3 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B302148974700B01A1E49E0 /* AppTheme.swift */; };
+		2051F4BF49B7B6E849C81960 /* LXTsoftScanApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AA2EB6B119F52B60C74B0B2 /* LXTsoftScanApp.swift */; };
+		0018F8F016402CEF106E0CE1 /* TabRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1FA9CA1FFA411FEEC66D676 /* TabRouter.swift */; };
+		E3726C85FD91131AB5270080 /* DocumentCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C1239A94E3979D4191CBE40 /* DocumentCamera.swift */; };
+		0D7D24A0147E9FDA6DC12794 /* PDFDocumentPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB094C983DCE7989256E377D /* PDFDocumentPicker.swift */; };
+		F6186DFD03BEA6F999B4A823 /* PhotoPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B777241963EF505C4D68CDE4 /* PhotoPicker.swift */; };
+		C24A3DF58398DC460CBBA446 /* ShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 265EFB29E24AC2FC6BE8C397 /* ShareSheet.swift */; };
+		1D48D9931DED38A8FAFBBA6A /* CornerEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB9B714C94640616C4492FA3 /* CornerEditorView.swift */; };
+		DF50CC3A2B51B3F8B47A4E62 /* DocumentDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 936809577051EF75F0ED6E05 /* DocumentDetector.swift */; };
+		DC69DA76A832046897A85656 /* BeforeAfterCompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43B1B14F45786F0E868DAC5B /* BeforeAfterCompareView.swift */; };
+		AF42EDE0A3E04B13C54DF6E0 /* ImageProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2879EC929E5D01B99B95DBD6 /* ImageProcessing.swift */; };
+		DE8821DC4F993D1CB4BEC9AC /* ScanModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5062C72868B3D1C335E2C4B9 /* ScanModels.swift */; };
+		E1E933773201F6F407A0632A /* OfficeConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25DEF7E118FEBA1BF454032F /* OfficeConversion.swift */; };
+		49438B5F1E18C67617B719EF /* PDFEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BB75F44398A6A929AB108BC /* PDFEngine.swift */; };
+		88A3CFC9B8A8689BAA4576F2 /* PrintLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7380615BBAE0C08E946D9B6B /* PrintLayout.swift */; };
+		0D6BAF4828DA030D04353E42 /* LocalLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42BC6D10E43F353B77675712 /* LocalLibrary.swift */; };
+		2CA24918D2DFC428092A5685 /* ScanCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD691302716B371F34BC7DDE /* ScanCoordinator.swift */; };
+		3753A1B57247307C1E3D9F44 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B4E749AE3D11D99B005AF5F /* HomeView.swift */; };
+		931DF90F36B24C17A336A083 /* MyFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C8FDA8E12A72C3649968AA8 /* MyFilesView.swift */; };
+		B4DCDF76EFB190B894B67A1A /* PDFPageManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C3970B4291AB90979B0D713 /* PDFPageManagerView.swift */; };
+		07FF0F2026352E7E12873667 /* PDFPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 825B6F67FB4B60AAF8012974 /* PDFPreviewView.swift */; };
+		7E14CE132C15460CC70EA801 /* PDFToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B367BF0B634902D2C35D2953 /* PDFToolsView.swift */; };
+		4EADA0F91502F0FF7D7B46D9 /* PageEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CD55C01C276C4BD88BEF6E9 /* PageEditorView.swift */; };
+		EAD1520E284780D0CF23CA4F /* PrintEnhanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA3772B31E469B51EC9562E1 /* PrintEnhanceView.swift */; };
+		6709A005B2849A4A50E9FB9A /* ScanFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E61E3616498DE18C787BB151 /* ScanFlowView.swift */; };
+		204FE1360DD9E38D0C02C758 /* AppIcon.appiconset in Resources */ = {isa = PBXBuildFile; fileRef = 51557D874D2540BE5D59BAEC /* AppIcon.appiconset */; };
+/* End PBXBuildFile section */
+/* Begin PBXFileReference section */
+		C0DFD806D8857A6963BA230B /* LXTsoft全能扫描.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "LXTsoft全能扫描.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		1B302148974700B01A1E49E0 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppTheme.swift"; sourceTree = "<group>"; };
+		7AA2EB6B119F52B60C74B0B2 /* LXTsoftScanApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LXTsoftScanApp.swift"; sourceTree = "<group>"; };
+		E1FA9CA1FFA411FEEC66D676 /* TabRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TabRouter.swift"; sourceTree = "<group>"; };
+		9C1239A94E3979D4191CBE40 /* DocumentCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DocumentCamera.swift"; sourceTree = "<group>"; };
+		AB094C983DCE7989256E377D /* PDFDocumentPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFDocumentPicker.swift"; sourceTree = "<group>"; };
+		B777241963EF505C4D68CDE4 /* PhotoPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhotoPicker.swift"; sourceTree = "<group>"; };
+		265EFB29E24AC2FC6BE8C397 /* ShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ShareSheet.swift"; sourceTree = "<group>"; };
+		DB9B714C94640616C4492FA3 /* CornerEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CornerEditorView.swift"; sourceTree = "<group>"; };
+		936809577051EF75F0ED6E05 /* DocumentDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DocumentDetector.swift"; sourceTree = "<group>"; };
+		43B1B14F45786F0E868DAC5B /* BeforeAfterCompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BeforeAfterCompareView.swift"; sourceTree = "<group>"; };
+		2879EC929E5D01B99B95DBD6 /* ImageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ImageProcessing.swift"; sourceTree = "<group>"; };
+		5062C72868B3D1C335E2C4B9 /* ScanModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScanModels.swift"; sourceTree = "<group>"; };
+		25DEF7E118FEBA1BF454032F /* OfficeConversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OfficeConversion.swift"; sourceTree = "<group>"; };
+		7BB75F44398A6A929AB108BC /* PDFEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFEngine.swift"; sourceTree = "<group>"; };
+		7380615BBAE0C08E946D9B6B /* PrintLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PrintLayout.swift"; sourceTree = "<group>"; };
+		42BC6D10E43F353B77675712 /* LocalLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LocalLibrary.swift"; sourceTree = "<group>"; };
+		CD691302716B371F34BC7DDE /* ScanCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScanCoordinator.swift"; sourceTree = "<group>"; };
+		7B4E749AE3D11D99B005AF5F /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HomeView.swift"; sourceTree = "<group>"; };
+		7C8FDA8E12A72C3649968AA8 /* MyFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MyFilesView.swift"; sourceTree = "<group>"; };
+		9C3970B4291AB90979B0D713 /* PDFPageManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFPageManagerView.swift"; sourceTree = "<group>"; };
+		825B6F67FB4B60AAF8012974 /* PDFPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFPreviewView.swift"; sourceTree = "<group>"; };
+		B367BF0B634902D2C35D2953 /* PDFToolsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFToolsView.swift"; sourceTree = "<group>"; };
+		8CD55C01C276C4BD88BEF6E9 /* PageEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PageEditorView.swift"; sourceTree = "<group>"; };
+		AA3772B31E469B51EC9562E1 /* PrintEnhanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PrintEnhanceView.swift"; sourceTree = "<group>"; };
+		E61E3616498DE18C787BB151 /* ScanFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScanFlowView.swift"; sourceTree = "<group>"; };
+		6B2526D29EAC730FEBC73218 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		51557D874D2540BE5D59BAEC /* AppIcon.appiconset */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = AppIcon.appiconset; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+/* Begin PBXFrameworksBuildPhase section */
+		0060461A6746B4446E74F54C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+/* Begin PBXGroup section */
+		42572F1634CAD766D8660AB9 = {
+			isa = PBXGroup;
+			children = (
+				4CB43CF8866D4AFC839497A4 /* LXTsoft全能扫描 */,
+				65FE5ECAB78651DB0740B29B /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		65FE5ECAB78651DB0740B29B /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C0DFD806D8857A6963BA230B /* LXTsoft全能扫描.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4CB43CF8866D4AFC839497A4 /* LXTsoft全能扫描 */ = {
+			isa = PBXGroup;
+			children = (
+				EA0646F0C15B6C8CD006C239 /* App */,
+				8CD6A237D7DC9014284865B1 /* Capture */,
+				4912C07FB3BF6B97D90A676D /* Detection */,
+				7D7A5549E5723FCCC57E80D1 /* Imaging */,
+				682B49DF4A99DAF90AB071D5 /* Models */,
+				F01008C5EE13486C20B94AFA /* Office */,
+				F10662110870BB74622E1757 /* PDF */,
+				B25CD51942CC0581376BEEDD /* Print */,
+				F88EF0B43A36AE8A0D299348 /* Storage */,
+				D9AD232FBC53B2527C176ADD /* UI */,
+			);
+			path = "LXTsoft全能扫描";
+			sourceTree = "<group>";
+		};
+		EA0646F0C15B6C8CD006C239 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				1B302148974700B01A1E49E0 /* AppTheme.swift */,
+				7AA2EB6B119F52B60C74B0B2 /* LXTsoftScanApp.swift */,
+				E1FA9CA1FFA411FEEC66D676 /* TabRouter.swift */,
+			);
+			name = "App";
+			sourceTree = "<group>";
+		};
+		8CD6A237D7DC9014284865B1 /* Capture */ = {
+			isa = PBXGroup;
+			children = (
+				9C1239A94E3979D4191CBE40 /* DocumentCamera.swift */,
+				AB094C983DCE7989256E377D /* PDFDocumentPicker.swift */,
+				B777241963EF505C4D68CDE4 /* PhotoPicker.swift */,
+				265EFB29E24AC2FC6BE8C397 /* ShareSheet.swift */,
+			);
+			name = "Capture";
+			sourceTree = "<group>";
+		};
+		4912C07FB3BF6B97D90A676D /* Detection */ = {
+			isa = PBXGroup;
+			children = (
+				DB9B714C94640616C4492FA3 /* CornerEditorView.swift */,
+				936809577051EF75F0ED6E05 /* DocumentDetector.swift */,
+			);
+			name = "Detection";
+			sourceTree = "<group>";
+		};
+		7D7A5549E5723FCCC57E80D1 /* Imaging */ = {
+			isa = PBXGroup;
+			children = (
+				43B1B14F45786F0E868DAC5B /* BeforeAfterCompareView.swift */,
+				2879EC929E5D01B99B95DBD6 /* ImageProcessing.swift */,
+			);
+			name = "Imaging";
+			sourceTree = "<group>";
+		};
+		682B49DF4A99DAF90AB071D5 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				5062C72868B3D1C335E2C4B9 /* ScanModels.swift */,
+			);
+			name = "Models";
+			sourceTree = "<group>";
+		};
+		F01008C5EE13486C20B94AFA /* Office */ = {
+			isa = PBXGroup;
+			children = (
+				25DEF7E118FEBA1BF454032F /* OfficeConversion.swift */,
+			);
+			name = "Office";
+			sourceTree = "<group>";
+		};
+		F10662110870BB74622E1757 /* PDF */ = {
+			isa = PBXGroup;
+			children = (
+				7BB75F44398A6A929AB108BC /* PDFEngine.swift */,
+			);
+			name = "PDF";
+			sourceTree = "<group>";
+		};
+		B25CD51942CC0581376BEEDD /* Print */ = {
+			isa = PBXGroup;
+			children = (
+				7380615BBAE0C08E946D9B6B /* PrintLayout.swift */,
+			);
+			name = "Print";
+			sourceTree = "<group>";
+		};
+		70A23EA4F2207274B622C7EE /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				6B2526D29EAC730FEBC73218 /* Info.plist */,
+				51557D874D2540BE5D59BAEC /* AppIcon.appiconset */,
+			);
+			name = "Resources";
+			sourceTree = "<group>";
+		};
+		F88EF0B43A36AE8A0D299348 /* Storage */ = {
+			isa = PBXGroup;
+			children = (
+				42BC6D10E43F353B77675712 /* LocalLibrary.swift */,
+				CD691302716B371F34BC7DDE /* ScanCoordinator.swift */,
+			);
+			name = "Storage";
+			sourceTree = "<group>";
+		};
+		D9AD232FBC53B2527C176ADD /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				7B4E749AE3D11D99B005AF5F /* HomeView.swift */,
+				7C8FDA8E12A72C3649968AA8 /* MyFilesView.swift */,
+				9C3970B4291AB90979B0D713 /* PDFPageManagerView.swift */,
+				825B6F67FB4B60AAF8012974 /* PDFPreviewView.swift */,
+				B367BF0B634902D2C35D2953 /* PDFToolsView.swift */,
+				8CD55C01C276C4BD88BEF6E9 /* PageEditorView.swift */,
+				AA3772B31E469B51EC9562E1 /* PrintEnhanceView.swift */,
+				E61E3616498DE18C787BB151 /* ScanFlowView.swift */,
+			);
+			name = "UI";
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+/* Begin PBXNativeTarget section */
+		723CCF2E50CF98A351DE2BEE /* LXTsoft全能扫描 */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 91E13BFD7A6A180E299A7979 /* Build configuration list for PBXNativeTarget "LXTsoft全能扫描" */;
+			buildPhases = (
+				41FEB290CD7F781AC293E537 /* Sources */,
+				0060461A6746B4446E74F54C /* Frameworks */,
+				315F0B7AA2C996A6EED3B6BB /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "LXTsoft全能扫描";
+			productName = "LXTsoft全能扫描";
+			productReference = C0DFD806D8857A6963BA230B /* LXTsoft全能扫描.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+/* Begin PBXProject section */
+		0D77500CF619B502CE3E8321 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+			};
+			buildConfigurationList = 00FDCBACA97EB8FDBA81EDA4 /* Build configuration list for PBXProject "LXTsoft全能扫描" */;
+			compatibilityVersion = "Xcode 13.0";
+			developmentRegion = zh_CN;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				zh_CN,
+				en,
+				Base,
+			);
+			mainGroup = 42572F1634CAD766D8660AB9;
+			productRefGroup = 65FE5ECAB78651DB0740B29B /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				723CCF2E50CF98A351DE2BEE /* LXTsoft全能扫描 */,
+			);
+		};
+/* End PBXProject section */
+/* Begin PBXResourcesBuildPhase section */
+		315F0B7AA2C996A6EED3B6BB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				204FE1360DD9E38D0C02C758 /* AppIcon.appiconset in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+/* Begin PBXSourcesBuildPhase section */
+		41FEB290CD7F781AC293E537 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				25D77C2C17BFDBC229D87BD3 /* AppTheme.swift in Sources */,
+				2051F4BF49B7B6E849C81960 /* LXTsoftScanApp.swift in Sources */,
+				0018F8F016402CEF106E0CE1 /* TabRouter.swift in Sources */,
+				E3726C85FD91131AB5270080 /* DocumentCamera.swift in Sources */,
+				0D7D24A0147E9FDA6DC12794 /* PDFDocumentPicker.swift in Sources */,
+				F6186DFD03BEA6F999B4A823 /* PhotoPicker.swift in Sources */,
+				C24A3DF58398DC460CBBA446 /* ShareSheet.swift in Sources */,
+				1D48D9931DED38A8FAFBBA6A /* CornerEditorView.swift in Sources */,
+				DF50CC3A2B51B3F8B47A4E62 /* DocumentDetector.swift in Sources */,
+				DC69DA76A832046897A85656 /* BeforeAfterCompareView.swift in Sources */,
+				AF42EDE0A3E04B13C54DF6E0 /* ImageProcessing.swift in Sources */,
+				DE8821DC4F993D1CB4BEC9AC /* ScanModels.swift in Sources */,
+				E1E933773201F6F407A0632A /* OfficeConversion.swift in Sources */,
+				49438B5F1E18C67617B719EF /* PDFEngine.swift in Sources */,
+				88A3CFC9B8A8689BAA4576F2 /* PrintLayout.swift in Sources */,
+				0D6BAF4828DA030D04353E42 /* LocalLibrary.swift in Sources */,
+				2CA24918D2DFC428092A5685 /* ScanCoordinator.swift in Sources */,
+				3753A1B57247307C1E3D9F44 /* HomeView.swift in Sources */,
+				931DF90F36B24C17A336A083 /* MyFilesView.swift in Sources */,
+				B4DCDF76EFB190B894B67A1A /* PDFPageManagerView.swift in Sources */,
+				07FF0F2026352E7E12873667 /* PDFPreviewView.swift in Sources */,
+				7E14CE132C15460CC70EA801 /* PDFToolsView.swift in Sources */,
+				4EADA0F91502F0FF7D7B46D9 /* PageEditorView.swift in Sources */,
+				EAD1520E284780D0CF23CA4F /* PrintEnhanceView.swift in Sources */,
+				6709A005B2849A4A50E9FB9A /* ScanFlowView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+/* Begin XCBuildConfiguration section */
+		CCADF116D5AF8B00193227C4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = -Onone;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+			};
+			name = Debug;
+		};
+		134914B4BE36B77CD71E920D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = -Onone;
+				DEBUG_INFORMATION_FORMAT = dwarf-with-dsym;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = -O;
+			};
+			name = Release;
+		};
+		F05DB3EB1E1AD2C3D90309F0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "LXTsoft全能扫描/Resources/Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lxtsoft.scanner;
+				PRODUCT_NAME = $(TARGET_NAME);
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = -Onone;
+			};
+			name = Debug;
+		};
+		CB8356D39A8DCFE4CBA3FC6F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "LXTsoft全能扫描/Resources/Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lxtsoft.scanner;
+				PRODUCT_NAME = $(TARGET_NAME);
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = -O;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+/* Begin XCConfigurationList section */
+		00FDCBACA97EB8FDBA81EDA4 /* Build configuration list for PBXProject "LXTsoft全能扫描" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CCADF116D5AF8B00193227C4 /* Debug */,
+				134914B4BE36B77CD71E920D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		91E13BFD7A6A180E299A7979 /* Build configuration list for PBXNativeTarget "LXTsoft全能扫描" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F05DB3EB1E1AD2C3D90309F0 /* Debug */,
+				CB8356D39A8DCFE4CBA3FC6F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 0D77500CF619B502CE3E8321 /* Project object */;
+}
