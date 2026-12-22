@@ -10,6 +10,13 @@ enum DocumentDetector {
         guard let cgImage = image.cgImage else { return nil }
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
 
+        // 0. 纹理包围检测优先：当「外围高纹理桌面 + 内部低纹理纸张」特征明确时，
+        //    Vision 文档分割在这类场景常失败或返回整幅画面，故先采用纹理判据。
+        //    门控保证已矫正的干净白底页面不会进入此分支（见 detectByTexture）。
+        if let quad = detectByTexture(in: image), plausible(quad) {
+            return quad
+        }
+
         // 1. 文档分割：对真实纸张、倾斜拍摄效果最佳
         let segmentation = VNDetectDocumentSegmentationRequest()
         if (try? handler.perform([segmentation])) != nil,
@@ -42,6 +49,201 @@ enum DocumentDetector {
 
         // 3. 亮度分割兜底：深色桌面/背景上的浅色纸张
         return detectByLuminance(in: image)
+    }
+
+    // MARK: - 纹理密度四角检测
+
+    /// 以「外围高纹理（桌纹/摩尔纹）→ 内部低纹理（纸面）」为判据定位纸张四边。
+    /// 判据与参数由 docs/_design_detect3.py + _verify_e2e.py 在 r18 真机样张上验证：
+    /// 导入样张 quad ≈ (0.110,0.201)(0.812,0.233)(0.829,0.794)(0.085,0.892)，
+    /// 裁切 + 增强后 mean 245.3 / 亮占比 0.976，与扫描全能王参考 248.1 / 0.971 对齐。
+    private static func detectByTexture(in image: UIImage) -> Quadrilateral? {
+        guard let cg = image.cgImage else { return nil }
+        let maxSide = 400.0
+        let factor = min(1.0, maxSide / Double(max(cg.width, cg.height)))
+        let w = max(32, Int(round(Double(cg.width) * factor)))
+        let h = max(32, Int(round(Double(cg.height) * factor)))
+        let count = w * h
+        let bytes = UnsafeMutablePointer<UInt8>.allocate(capacity: count * 4)
+        defer { bytes.deallocate() }
+        guard let ctx = CGContext(data: bytes, width: w, height: h,
+                                  bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else {
+            return nil
+        }
+        ctx.interpolationQuality = CGInterpolationQuality.medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        var lum = [Float](repeating: 0, count: count)
+        for i in 0..<count {
+            let o = i * 4
+            lum[i] = 0.299 * Float(bytes[o]) + 0.587 * Float(bytes[o + 1]) + 0.114 * Float(bytes[o + 2])
+        }
+
+        // 高频像素占比 → 两级大窗平滑（同时填掉纸内文字行造成的小孔）
+        let local = boxBlurField(lum, width: w, height: h, radius: 2)
+        var hp = [Float](repeating: 0, count: count)
+        for i in 0..<count {
+            hp[i] = abs(lum[i] - local[i]) > 9 ? 1.0 : 0.0
+        }
+        var dens = boxBlurField(hp, width: w, height: h, radius: max(4, min(w, h) / 28))
+        dens = boxBlurField(dens, width: w, height: h, radius: max(4, min(w, h) / 40))
+
+        // 启用门控：外围纹理显著高于中心，说明存在包围纸张的桌面纹理
+        var edgeSum: Float = 0, edgeN: Float = 0, centerSum: Float = 0, centerN: Float = 0
+        for y in 0..<h {
+            for x in 0..<w {
+                let v = dens[y * w + x]
+                let isEdge = y < h / 8 || y >= h - h / 8 || x < w / 8 || x >= w - w / 8
+                let isCenter = y >= h / 4 && y < h - h / 4 && x >= w / 4 && x < w - w / 4
+                if isEdge { edgeSum += v; edgeN += 1 }
+                if isCenter { centerSum += v; centerN += 1 }
+            }
+        }
+        guard edgeN > 0, centerN > 0 else { return nil }
+        let edge = edgeSum / edgeN
+        let center = centerSum / centerN
+        guard edge > 0.18, edge > center * 1.4 else { return nil }
+
+        // 低纹理 mask（阈值 0.26 由样张标定）
+        let threshold: Float = 0.26
+        var low = [Bool](repeating: false, count: count)
+        for i in 0..<count { low[i] = dens[i] < threshold }
+
+        // 扫描线：每行低纹理像素的 5%/95% 分位作为左右边界；每列同理作为上下边界
+        var leftY = [Float](), leftX = [Float]()
+        var rightY = [Float](), rightX = [Float]()
+        for y in 0..<h {
+            let bounds = quantileBounds(low: low, fixed: y, width: w, height: h, horizontal: true)
+            if let b = bounds, b.hi - b.lo >= Float(w) / 4 {
+                leftY.append(Float(y)); leftX.append(b.lo)
+                rightY.append(Float(y)); rightX.append(b.hi)
+            }
+        }
+        var topX = [Float](), topY = [Float]()
+        var botX = [Float](), botY = [Float]()
+        for x in 0..<w {
+            let bounds = quantileBounds(low: low, fixed: x, width: w, height: h, horizontal: false)
+            if let b = bounds, b.hi - b.lo >= Float(h) / 4 {
+                topX.append(Float(x)); topY.append(b.lo)
+                botX.append(Float(x)); botY.append(b.hi)
+            }
+        }
+
+        // 稳健直线拟合（按残差剔除离群点），竖线 x=a*y+b，横线 y=a*x+b
+        guard let leftLine = robustFitLine(xs: leftY, ys: leftX),
+              let rightLine = robustFitLine(xs: rightY, ys: rightX),
+              let topLine = robustFitLine(xs: topX, ys: topY),
+              let bottomLine = robustFitLine(xs: botX, ys: botY) else { return nil }
+
+        func intersection(_ vertical: (a: Float, b: Float), _ horizontal: (a: Float, b: Float)) -> CodablePoint {
+            let denom = 1 - vertical.a * horizontal.a
+            var py: Float
+            if abs(denom) < 0.001 {
+                py = Float(h) / 2
+            } else {
+                let numerator = horizontal.a * vertical.b + horizontal.b
+                py = numerator / denom
+            }
+            let px = vertical.a * py + vertical.b
+            let nx = Double(min(max(px / Float(w), 0), 1))
+            let ny = Double(min(max(py / Float(h), 0), 1))
+            return CodablePoint(x: nx, y: ny)
+        }
+        return Quadrilateral(
+            tl: intersection(leftLine, topLine),
+            tr: intersection(rightLine, topLine),
+            br: intersection(rightLine, bottomLine),
+            bl: intersection(leftLine, bottomLine)
+        )
+    }
+
+    /// 取固定行/列上低纹理像素的 5% 与 95% 分位位置
+    private static func quantileBounds(low: [Bool], fixed: Int,
+                                       width: Int, height: Int,
+                                       horizontal: Bool) -> (lo: Float, hi: Float)? {
+        let n = horizontal ? width : height
+        var xs: [Int] = []
+        xs.reserveCapacity(n)
+        for k in 0..<n {
+            let idx = horizontal ? fixed * width + k : k * width + fixed
+            if low[idx] { xs.append(k) }
+        }
+        guard xs.count >= n / 5 else { return nil }
+        let lo = xs[xs.count / 20]
+        let hi = xs[xs.count - xs.count / 20 - 1]
+        return (Float(lo), Float(hi))
+    }
+
+    /// 最小二乘直线拟合，按残差迭代剔除最大的 25% 离群点（等价离线仿真的 robust_fit）
+    private static func robustFitLine(xs: [Float], ys: [Float]) -> (a: Float, b: Float)? {
+        let n = xs.count
+        guard n >= 8, ys.count == n else { return nil }
+        var minX = Float.greatestFiniteMagnitude, maxX = -Float.greatestFiniteMagnitude
+        for v in xs { minX = min(minX, v); maxX = max(maxX, v) }
+        guard maxX - minX > 20 else { return nil }
+        var useX = xs, useY = ys
+        guard let first = leastSquares(xs: useX, ys: useY) else { return nil }
+        var a = first.a, b = first.b
+        for _ in 0..<4 {
+            var residuals = [Float]()
+            residuals.reserveCapacity(useX.count)
+            for i in 0..<useX.count { residuals.append(abs(useY[i] - (a * useX[i] + b))) }
+            let sorted = residuals.sorted()
+            let cut = sorted[min(sorted.count - 1, Int(Float(sorted.count) * 0.75))]
+            var nx: [Float] = [], ny: [Float] = []
+            for i in 0..<useX.count where residuals[i] <= cut {
+                nx.append(useX[i]); ny.append(useY[i])
+            }
+            if nx.count < 8 { break }
+            useX = nx; useY = ny
+            guard let fit = leastSquares(xs: useX, ys: useY) else { break }
+            a = fit.a; b = fit.b
+        }
+        return (a, b)
+    }
+
+    /// 纯最小二乘（范围检查由 robustFitLine 在入口一次性完成）
+    private static func leastSquares(xs: [Float], ys: [Float]) -> (a: Float, b: Float)? {
+        let n = xs.count
+        guard n >= 2 else { return nil }
+        var sx: Float = 0, sy: Float = 0, sxx: Float = 0, sxy: Float = 0
+        for i in 0..<n {
+            sx += xs[i]; sy += ys[i]; sxx += xs[i] * xs[i]; sxy += xs[i] * ys[i]
+        }
+        let denom = Float(n) * sxx - sx * sx
+        guard abs(denom) > 0.001 else { return nil }
+        let a = (Float(n) * sxy - sx * sy) / denom
+        let b = (sy - a * sx) / Float(n)
+        return (a, b)
+    }
+
+    /// 可分离滑动窗口均值滤波，O(宽×高)
+    private static func boxBlurField(_ input: [Float], width: Int, height: Int, radius: Int) -> [Float] {
+        let r = max(0, radius)
+        guard r > 0, width > 0, height > 0, input.count == width * height else { return input }
+        let window = Float(2 * r + 1)
+        var temp = [Float](repeating: 0, count: input.count)
+        var out = [Float](repeating: 0, count: input.count)
+        for y in 0..<height {
+            let row = y * width
+            var sum: Float = 0
+            for x in -r...r { sum += input[row + min(max(x, 0), width - 1)] }
+            for x in 0..<width {
+                temp[row + x] = sum / window
+                sum += input[row + min(width - 1, x + r + 1)] - input[row + max(0, x - r)]
+            }
+        }
+        for x in 0..<width {
+            var sum: Float = 0
+            for y in -r...r { sum += temp[min(max(y, 0), height - 1) * width + x] }
+            for y in 0..<height {
+                out[y * width + x] = sum / window
+                sum += temp[min(height - 1, y + r + 1) * width + x] - temp[max(0, y - r) * width + x]
+            }
+        }
+        return out
     }
 
     /// 对已矫正的满幅图像做边缘吸附，把不齐的纸张边裁齐
