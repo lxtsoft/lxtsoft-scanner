@@ -70,7 +70,9 @@ enum ScanMode: String, Codable, CaseIterable, Identifiable {
 }
 
 struct EnhancementSettings: Codable, Equatable {
-    var mode: ScanMode = .color
+    /// 默认走灰度文档模式：局部背景除法归一化产出「纯白纸面 + 黑字」，
+    /// 与扫描全能王默认的增亮/黑白文档效果一致；彩色会保留纸色与阴影色偏，故不作为默认。
+    var mode: ScanMode = .grayscale
     var brightness: Double = 0.0        // -0.5 ... 0.5
     var contrast: Double = 1.06         // 0.5 ... 2.0
     var sharpness: Double = 0.35        // 0 ... 1
@@ -87,11 +89,12 @@ struct EnhancementSettings: Codable, Equatable {
         shadowRemoval: false, backgroundCleanup: false
     )
 
-    /// 系统 VisionKit 相机已输出规整白底页面：只做轻量清晰化，不做背景归一化，避免把整页调灰
+    /// 系统 VisionKit 相机已完成透视矫正，但输出仍带不均匀照明与阴影：
+    /// 走完整文档归一化（只把纸面锚白、墨迹压黑，不会把整页调灰），并做轻度清晰化。
     static let scanClean = EnhancementSettings(
-        mode: .color, brightness: 0.0, contrast: 1.08,
-        sharpness: 0.45, denoise: 0.08,
-        shadowRemoval: false, backgroundCleanup: false
+        mode: .grayscale, brightness: 0.0, contrast: 1.06,
+        sharpness: 0.40, denoise: 0.12,
+        shadowRemoval: true, backgroundCleanup: true
     )
 
     var isDefault: Bool { self == .default }

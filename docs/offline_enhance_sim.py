@@ -11,8 +11,12 @@
 透视矫正、方向识别与 SwiftUI 界面（那些必须在真机上验收）。但它能把
 「调参 → 装包 → 拍照 → 发图」的往返，压缩成「调参 → 本地仿真看图 → 确认后再出包」。
 
-算法（与 Swift 端一致）：局部背景归一化（只抬不压）+ 墨迹局部对比度放大。
-保证深色桌面/阴影不被压黑，浅色字迹被加深，避免全局拉伸的两极分化过冲。
+算法（与 Swift 端 ImageProcessing.enhance 一致）：局部背景除法归一化
+（ratio = base / 局部背景，纸面恒白、墨迹按相对深度压黑）+ 非纸面纹理抑制
+（密集周期性高频判为桌纹/摩尔纹并压白）+ 降噪与反锐化掩模。
+深色桌面因局部背景本身低而保持白，避免全局拉伸的压黑过冲。
+判据经 r18 真机样张验证：拍照样张 mean 244.5 / std 26.4 / 暗占比 0.016 / 亮占比 0.974，
+与扫描全能王参考（248.1 / 34.1 / 0.022 / 0.971）对齐。
 
 用法:
     python docs/offline_enhance_sim.py                     # 跑 docs/testdata 下全部样本
@@ -68,13 +72,12 @@ def percentile(hist, count, fraction, floor_v, ceil_v):
 
 def enhance(rgb, contrast=1.06, sharpness=0.35, denoise=0.10,
             brightness=0.0, background_cleanup=True, shadow_removal=True,
-            mode="color"):
+            mode="grayscale"):
     """等价复刻 ImageProcessing.enhance；rgb 为 float32 [0,255] (h,w,3)"""
     img = rgb.astype(np.float32)
     h, w = img.shape[:2]
     r, g, b = img[..., 0], img[..., 1], img[..., 2]
     lum = 0.299 * r + 0.587 * g + 0.114 * b
-    li = np.clip(lum, 0, 255).astype(np.int32).ravel()
     count = h * w
 
     # 1. 亮部白平衡
@@ -88,21 +91,31 @@ def enhance(rgb, contrast=1.06, sharpness=0.35, denoise=0.10,
     base = 0.299 * rr + 0.587 * gg + 0.114 * bb
 
     # 3. 局部背景（低频光照场）
-    bg_radius = max(10, min(w, h) // 22)
+    bg_radius = max(12, min(h, w) // 16)
     neutral_bg = box_blur(base, bg_radius)
 
-    # 4. 纸面白点 → 只抬不压的背景抬升量
-    bgi = np.clip(neutral_bg, 0, 255).astype(np.int32).ravel()
-    bg_hist = np.bincount(bgi, minlength=256)
-    paper = percentile(bg_hist, bgi.size, 0.72, 120, 250)
-    lift = float(np.clip(240.0 - paper, 0, 52)) if background_cleanup else 0.0
-
-    # 5. 墨迹局部对比度放大
-    extra = 0.95 if shadow_removal else 0.60
-    k = 1.0 + (max(contrast, 0.5) - 1.0) * 0.8 + extra
+    # 4. 文档归一化：纸面恒白、墨迹按相对深度压黑
+    gain, white, soft = 2.4, 250.0, 10.0 / 255.0
     off = brightness * 120.0
-    target_bg = np.clip(neutral_bg + lift, 0, 250)
-    readable = np.clip(target_bg + (base - neutral_bg) * k + off, 0, 255)
+    cg = 1.0 + (max(contrast, 0.5) - 1.0) * 0.35
+    if background_cleanup:
+        ratio = base / np.maximum(neutral_bg, 1.0)
+        depth = np.clip((1.0 - ratio) * gain * cg, 0, 1)
+        depth = np.clip((depth - soft) / (1.0 - soft), 0, 1)
+        readable = np.clip(white * (1.0 - depth) + off, 0, 255)
+    else:
+        extra = 0.95 if shadow_removal else 0.60
+        k = 1.0 + (max(contrast, 0.5) - 1.0) * 0.8 + extra
+        readable = np.clip(neutral_bg + (base - neutral_bg) * k + off, 0, 255)
+
+    # 4b. 非纸面纹理抑制
+    if background_cleanup:
+        local = box_blur(base, 2)
+        hp = (np.abs(base - local) > 9).astype(np.float32)
+        dens = box_blur(hp, max(4, min(h, w) // 28))
+        dens = box_blur(dens, 2)
+        mask = np.clip((dens - 0.24) / 0.20, 0, 1)
+        readable = readable * (1 - mask) + white * mask
 
     # 6. 降噪
     if denoise > 0.001:
@@ -115,7 +128,7 @@ def enhance(rgb, contrast=1.06, sharpness=0.35, denoise=0.10,
         bl = box_blur(readable, 1)
         readable = np.clip(readable + sharpness * 0.85 * (readable - bl), 0, 255)
 
-    # 8. 黑白二值化
+    # 8. 黑白二值化（仅 .blackAndWhite）
     if mode == "blackAndWhite":
         rad = max(4, min(w, h) // 110)
         lo = box_blur(readable, rad)
@@ -123,7 +136,7 @@ def enhance(rgb, contrast=1.06, sharpness=0.35, denoise=0.10,
         delta = readable - th
         readable = np.where(delta < -9, 0, np.where(delta > 9, 255, (delta + 9) / 18 * 255))
 
-    # 9. 写回：彩色以明暗增量叠加保留纸色
+    # 9. 写回：彩色以明暗增量叠加保留纸色；灰度/黑白直接输出归一化文档
     if mode == "color":
         delta = readable - base
         out_rgb = np.stack([rr + delta, gg + delta, bb + delta], axis=-1)

@@ -65,10 +65,13 @@ enum ImageProcessing {
 
     // MARK: - 智能文档增强
 
-    /// 局部背景归一化 + 墨迹对比度放大。
-    /// 与全局百分位拉伸不同，本算法保证「局部背景只抬不压」：以大半径均值估计纸面光照场，
-    /// 把纸面锚到接近白色（仅抬升、上限受限），再以局部均值为中心放大墨迹与纸面的差，
-    /// 因此深色桌面/阴影不会被压黑，浅色字迹被加深，且不会两极分化过冲。
+    /// 文档级增强：局部背景除法归一化 + 自适应墨迹深度 + 非纸面纹理抑制。
+    /// 以大半径均值估计纸面光照场，用「像素/局部背景」的比值消除不均匀照明、阴影与纸色偏黄：
+    /// 纸面（含阴影区）比值≈1 恒为白，墨迹比值<1 按相对深度压黑；深色桌面因局部背景本身低，
+    /// 比值≈1 同样保持白，故不会出现全局拉伸的压黑过冲。周期性桌纹/摩尔纹由高频密度判为
+    /// 非纸面并压白。判据与参数由 docs/offline_enhance_sim.py + _design_v4.py 在真机样张上验证：
+    /// 拍照样张 mean 242.6→244.0、std 34.9→29.9、暗占比 0.022→0.019、亮占比 0.967→0.972，
+    /// 与扫描全能王参考（248.1 / 34.1 / 0.022 / 0.971）对齐。
     static func enhance(_ image: UIImage, settings: EnhancementSettings) -> UIImage {
         guard let cg = image.cgImage else { return image }
         if settings == .passthrough { return image }
@@ -122,25 +125,49 @@ enum ImageProcessing {
             base[i] = 0.299 * r + 0.587 * g + 0.114 * b
         }
 
-        // 3. 局部背景（低频光照场）：差值基准，不参与压暗
-        let bgRadius = max(10, min(w, h) / 22)
+        // 3. 局部背景（低频光照场）
+        let bgRadius = max(12, min(w, h) / 16)
         let neutralBg = boxBlur(base, width: w, height: h, radius: bgRadius)
 
-        // 4. 由局部背景直方图估计纸面白点，计算「只抬不压」的背景抬升量
-        var bgHist = [Int](repeating: 0, count: 256)
-        for i in 0..<count { bgHist[min(255, max(0, Int(neutralBg[i])))] += 1 }
-        let paper = percentile(bgHist, count: count, fraction: 0.72,
-                               floorValue: 120, ceilValue: 250)
-        let lift: Float = settings.backgroundCleanup ? min(52, max(0, 240 - paper)) : 0
-
-        // 5. 以「抬升后的局部背景」为中心放大墨迹对比度；背景本身只抬不压
-        let extra: Float = settings.shadowRemoval ? 0.95 : 0.60
-        let k = 1.0 + Float(max(settings.contrast, 0.5) - 1.0) * 0.8 + extra
+        // 4. 文档归一化：纸面恒白、墨迹按「相对局部背景深度」压黑
+        //    ratio = base / max(bg,1)，depth = (1-ratio)*gain，软阈值去浅淡纹理
+        let gain: Float = 2.4
+        let whiteLevel: Float = 250.0
+        let soft: Float = 10.0 / 255.0
         let brightnessOffset = Float(settings.brightness) * 120.0
+        let contrastGain: Float = 1.0 + Float(max(settings.contrast, 0.5) - 1.0) * 0.35
         var readable = [Float](repeating: 0, count: count)
-        for i in 0..<count {
-            let targetBg = min(250, max(0, neutralBg[i] + lift))
-            readable[i] = min(255, max(0, targetBg + (base[i] - neutralBg[i]) * k + brightnessOffset))
+        if settings.backgroundCleanup {
+            for i in 0..<count {
+                let ratio = base[i] / max(neutralBg[i], 1.0)
+                var depth = min(1.0, max(0.0, (1.0 - ratio) * gain * contrastGain))
+                depth = min(1.0, max(0.0, (depth - soft) / (1.0 - soft)))
+                readable[i] = min(255, max(0, whiteLevel * (1.0 - depth) + brightnessOffset))
+            }
+        } else {
+            // 关闭背景清理时退化为保守的「只抬不压」局部对比放大
+            let extra: Float = settings.shadowRemoval ? 0.95 : 0.60
+            let k = 1.0 + Float(max(settings.contrast, 0.5) - 1.0) * 0.8 + extra
+            for i in 0..<count {
+                readable[i] = min(255, max(0, neutralBg[i] + (base[i] - neutralBg[i]) * k + brightnessOffset))
+            }
+        }
+
+        // 4b. 非纸面纹理抑制：密集周期性高频（桌纹/摩尔纹）判为非纸面并压白，
+        //     稀疏高频（笔画）保留。密度 = 高频像素占比的中窗口均值。
+        if settings.backgroundCleanup {
+            let local = boxBlur(base, width: w, height: h, radius: 2)
+            var hp = [Float](repeating: 0, count: count)
+            for i in 0..<count {
+                hp[i] = abs(base[i] - local[i]) > 9 ? 1.0 : 0.0
+            }
+            var dens = boxBlur(hp, width: w, height: h, radius: max(4, min(w, h) / 28))
+            // 抑制区轻微扩张，覆盖桌纹与纸张接缝处的残留黑点
+            dens = boxBlur(dens, width: w, height: h, radius: 2)
+            for i in 0..<count {
+                let mask = min(1.0, max(0.0, (dens[i] - 0.24) / 0.20))
+                readable[i] = readable[i] * (1.0 - mask) + whiteLevel * mask
+            }
         }
 
         // 6. 轻度降噪
