@@ -164,12 +164,84 @@ enum DocumentDetector {
         let r = min(1.0, Double(ri) / Double(w) - shrinkH)
         let t = max(0.0, Double(ti) / Double(h) - expandV)
         let b = min(1.0, Double(bi) / Double(h) + expandV)
-        return Quadrilateral(
+        let base = Quadrilateral(
             tl: CodablePoint(x: l, y: t),
             tr: CodablePoint(x: r, y: t),
             br: CodablePoint(x: r, y: b),
             bl: CodablePoint(x: l, y: b)
         )
+        return refineBottom(dens: dens, width: w, height: h, base: base,
+                            l: l, r: r, t: t, b: b)
+    }
+
+    /// 仅下边界允许有限斜率，贴合透视纸张底边；上边保持水平、左右保持垂直。
+    ///
+    /// 纯轴对齐框会把「底边倾斜」纸张右下角之外的桌面三角区框进来（r20 真机
+    /// 导入样张右下角的黑色人字纹桌纹），用户观感即「完全切偏」。这里用纸面低纹理
+    /// mask 的下边界点做 Theil-Sen 稳健斜率，做斜率限幅与端点偏移约束，任何一步
+    /// 不满足就退回轴对齐，避免 r19 四边最小二乘拟合产生伪斜线切偏的问题。
+    /// 与 docs/detect_sim.py 的 refine_bottom 严格等价（同一 400px 尺度与常量）。
+    private static func refineBottom(dens: [Float], width w: Int, height h: Int,
+                                    base: Quadrilateral, l: Double, r: Double,
+                                    t: Double, b: Double) -> Quadrilateral {
+        let maxSlope = 0.25
+        let maxBotDelta = 0.09
+        // 采集中段各列的下边界点：低纹理纸面 mask 中，靠近基准下边界的最大行
+        var px = [Double](), py = [Double]()
+        let xs = Int(Double(w) * 0.22), xe = Int(Double(w) * 0.78)
+        let loY = Double(h) * (b - 0.16), hiY = Double(h) * (b + 0.12)
+        for x in xs..<xe {
+            var best = -1
+            // 与 numpy 的 (c > loY) & (c < hiY) 严格一致（c 为整数行索引）
+            let yStart = max(0, Int(loY.rounded(.down)) + 1)
+            let yEnd = min(h - 1, Int(hiY.rounded(.up)) - 1)
+            if yStart > yEnd { continue }
+            for y in yStart...yEnd where dens[y * w + x] < 0.16 { best = y }
+            if best >= 0 {
+                px.append(Double(x) / Double(w))
+                py.append(Double(best) / Double(h))
+            }
+        }
+        let n = px.count
+        guard n >= 10 else { return base }
+        // Theil-Sen 中位数斜率
+        var slopes = [Double]()
+        let step = max(1, n / 24)
+        var i = 0
+        while i < n - step {
+            var j = i + step
+            while j < n {
+                let dx = px[j] - px[i]
+                if abs(dx) > 1e-4 { slopes.append((py[j] - py[i]) / dx) }
+                j += step
+            }
+            i += step
+        }
+        guard slopes.count >= 10 else { return base }
+        let slope = min(maxSlope, max(-maxSlope, median(slopes)))
+        var inters = [Double]()
+        for k in 0..<n { inters.append(py[k] - slope * px[k]) }
+        let inter = median(inters)
+        var yl = slope * l + inter
+        var yr = slope * r + inter
+        // 端点偏移约束：与轴对齐基准相差过大则放弃精修
+        guard abs(yl - b) <= maxBotDelta, abs(yr - b) <= maxBotDelta else { return base }
+        yl = min(1.0, max(t + 0.15, yl))
+        yr = min(1.0, max(t + 0.15, yr))
+        let q = Quadrilateral(
+            tl: CodablePoint(x: l, y: t),
+            tr: CodablePoint(x: r, y: t),
+            br: CodablePoint(x: r, y: yr),
+            bl: CodablePoint(x: l, y: yl)
+        )
+        return plausible(q) ? q : base
+    }
+
+    /// 中位数（偶数长度取中间两值平均，与 numpy.median 一致）
+    private static func median(_ v: [Double]) -> Double {
+        let s = v.sorted()
+        let c = s.count
+        return c % 2 == 1 ? s[c / 2] : (s[c / 2 - 1] + s[c / 2]) / 2
     }
 
     /// 可分离滑动窗口均值滤波，O(宽×高)

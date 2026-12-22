@@ -25,8 +25,16 @@
   4. 门控：外围密度 > 0.18 且 > 中心密度 * 1.4（有桌纹包围才启用）
   5. 中心带（±12%）均值剖面 col/row
   6. 由中心向四方向找首个「连续 6 个采样均值 > 0.16」的跳变位置
-  7. 方向性余量：上下外扩 0.02（保内容）、左右内收 0.01（去桌纹带），输出轴对齐四边形
-参数由 r18/r19 真机样张标定（严格 400px 尺度），全样本门控与 plausible 回归见 testdata。
+  7. 方向性余量：上下外扩 0.02（保内容）、左右内收 0.01（去桌纹带），得轴对齐基准
+  8. 下边界精修（refine_bottom）：用纸面低纹理 mask 的下边界点做 Theil-Sen 稳健斜率，
+     仅让下边界贴合透视纸张底边，上边水平、左右垂直；斜率限幅 ±0.25、端点偏移限
+     0.09，不满足则退回轴对齐。修复 r20 真机「右下角框进桌面人字纹」的切偏。
+参数由 r18/r19/r20 真机样张标定（严格 400px 尺度），全样本门控与 plausible 回归见 testdata。
+
+【两处必须严格等价的陷阱，历史已踩坑】
+  - 判据在 400px 尺度，固定像素半径 2 决定尺度敏感性，仿真不得用原图尺寸。
+  - rectify_by_aspect 必须按 ar>1 横版 / ar<=1 竖版正确分配长边；此前写反导致
+    横版纸张被拉成竖版，端到端预览失真，误判「离线通过」而真机切偏。
 
 用法:
     python docs/detect_sim.py                       # 跑 testdata 下全部样本，输出门控与四边形
@@ -105,6 +113,60 @@ def outward(prof, center_idx, n):
     return left, right
 
 
+MAX_SLOPE = 0.25        # 下边界斜率上限（归一化坐标，约 14°）
+MAX_BOT_DELTA = 0.09    # 下边界端点相对轴对齐基准的最大偏移
+
+
+def ts_line(px, py):
+    """Theil-Sen 中位数斜率 + 中位截距；与 Swift 端 fitBottomSlope 严格等价。"""
+    n = len(px)
+    if n < 10:
+        return None
+    sl = []
+    step = max(1, n // 24)
+    for i in range(0, n - step, step):
+        for j in range(i + step, n, step):
+            dx = px[j] - px[i]
+            if abs(dx) > 1e-4:
+                sl.append((py[j] - py[i]) / dx)
+    if len(sl) < 10:
+        return None
+    slope = max(-MAX_SLOPE, min(MAX_SLOPE, float(np.median(sl))))
+    inter = float(np.median(np.array(py) - slope * np.array(px)))
+    return slope, inter
+
+
+def refine_bottom(dens, base):
+    """仅下边界允许有限斜率，贴合透视纸张底边；上边水平、左右垂直。
+
+    轴对齐框会把「底边倾斜」纸张右下角之外的桌面三角区框进来（r20 真机
+    「完全切偏」）。用纸面低纹理 mask 的下边界点做 Theil-Sen 稳健斜率，
+    限幅并做端点偏移约束，失败则退回轴对齐，避免 r19 的伪斜线问题。
+    """
+    h, w = dens.shape
+    low = dens < 0.16
+    l, t = base[0]
+    r, b = base[2]
+    px, py = [], []
+    for x in range(int(w * 0.22), int(w * 0.78)):
+        c = np.where(low[:, x])[0]
+        c = c[(c > h * (b - 0.16)) & (c < h * (b + 0.12))]
+        if len(c):
+            px.append(x / w)
+            py.append(c.max() / h)
+    line = ts_line(px, py)
+    if line is None:
+        return base
+    a, c = line
+    yl, yr = a * l + c, a * r + c
+    if abs(yl - b) > MAX_BOT_DELTA or abs(yr - b) > MAX_BOT_DELTA:
+        return base
+    yl = min(1.0, max(t + 0.15, yl))
+    yr = min(1.0, max(t + 0.15, yr))
+    q = [(l, t), (r, t), (r, yr), (l, yl)]
+    return q if plausible(q) else base
+
+
 def detect(g):
     """等价复刻 detectByTexture，返回归一化四边形 [tl,tr,br,bl] 或 None。
     g 必须是已降采样到 400px 尺度的灰度图。"""
@@ -127,7 +189,8 @@ def detect(g):
     r = min(1.0, ri / w - SHRINK_H)
     t = max(0.0, ti / h - EXPAND_V)
     b = min(1.0, bi / h + EXPAND_V)
-    return [(l, t), (r, t), (r, b), (l, b)], dens
+    base = [(l, t), (r, t), (r, b), (l, b)]
+    return refine_bottom(dens, base), dens
 
 
 def quad_area(q):
@@ -194,14 +257,20 @@ def rectify(img, q, out_w=900, out_h=1200):
 
 
 def rectify_by_aspect(img, q, target=1200):
-    """按四边形宽高比输出，避免固定 3:4 拉伸。"""
+    """按四边形宽高比输出，避免固定 3:4 拉伸。
+
+    ar = 纸张像素宽/高。ar>1 表示横版，长边应为宽；ar<=1 表示竖版，长边应为高。
+    （历史 bug：ar>1 时曾把长边赋给高，导致横版纸张被拉成竖版，端到端预览失真。）
+    """
     h, w = img.shape[:2]
     rw = (q[1][0] - q[0][0]) * w
     rh = (q[3][1] - q[0][1]) * h
     ar = rw / max(rh, 1)
-    ow = target if ar <= 1 else int(target / ar)
-    oh = int(target / ar) if ar <= 1 else target
-    return rectify(img, q, max(16, ow), max(16, oh))
+    if ar > 1:
+        ow, oh = target, max(16, int(target / ar))
+    else:
+        ow, oh = max(16, int(target * ar)), target
+    return rectify(img, q, ow, oh)
 
 
 def main():
