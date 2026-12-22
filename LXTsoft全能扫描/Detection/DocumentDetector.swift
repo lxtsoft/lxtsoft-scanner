@@ -59,10 +59,11 @@ enum DocumentDetector {
     /// 半径 2 是固定像素半径，因此**所有判据必须在 400px 尺度下标定与验证**。
     /// 离线仿真台 docs/detect_sim.py 已同步此缩放，否则会出现「离线通过、真机切偏」。
     ///
-    /// 边界定位采用「中心带均值剖面 + 由中心向外跳变」的轴对齐矩形，而非四条斜线
-    /// 最小二乘拟合：低纹理 mask 的边角噪声会让拟合产生 8~9° 的伪斜线，透视矫正后
-    /// 文字倾斜并切进桌纹（r19 真机样张复现的「完全切偏」）。轴对齐判据天然免疫。
-    /// 参数在 r18/r19 真机样张上标定：thr=0.16、band=±0.12、run=6、expand=0.02。
+    /// 边界定位先用「中心带均值剖面 + 由中心向外跳变」得到粗轴对齐矩形（不用四条斜线
+    /// 最小二乘：低纹理 mask 的边角噪声会产生 8~9° 伪斜线，r19 真机「完全切偏」）。
+    /// 再用亮度台阶精修四边（大窗模糊会把粗边界向内拉 0.03~0.04，r21 真机顶部「切多了」），
+    /// 最后用底边端点弦贴合弯折纸边（r21 真机左下角/右下角残留桌纹）。
+    /// 参数在 r18~r21 真机样张上标定：thr=0.16、band=±0.12、run=6、expand=0.02。
     private static func detectByTexture(in image: UIImage) -> Quadrilateral? {
         guard let cg = image.cgImage else { return nil }
         let maxSide = 400.0
@@ -170,62 +171,112 @@ enum DocumentDetector {
             br: CodablePoint(x: r, y: b),
             bl: CodablePoint(x: l, y: b)
         )
-        return refineBottom(dens: dens, width: w, height: h, base: base,
-                            l: l, r: r, t: t, b: b)
+
+        // 亮度台阶精修（r22）：粗密度的双大窗平滑会把边界向内拉 0.03~0.04，导致顶部
+        // 切掉半行字（r21 真机导入样张「切多了」）。纸张边缘有一圈暗阴影，亮度一阶
+        // 差分在真实边缘处形成尖峰，改用它定位四边。
+        let picks = refineEdgesByLuminance(lum: lum, w: w, h: h, y0: y0, y1: y1,
+                                           x0: x0, x1: x1, l: l, t: t, r: r, b: b)
+        let l2 = picks.l, r2 = picks.r, t2 = picks.t, bPx = picks.bPx
+        if let q = refineBottom(dens: dens, width: w, height: h,
+                                l: l2, t: t2, r: r2, bPx: bPx) {
+            return plausible(q) ? q : base
+        }
+        let q = Quadrilateral(
+            tl: CodablePoint(x: l2, y: t2),
+            tr: CodablePoint(x: r2, y: t2),
+            br: CodablePoint(x: r2, y: Double(bPx) / Double(h)),
+            bl: CodablePoint(x: l2, y: Double(bPx) / Double(h))
+        )
+        return plausible(q) ? q : base
     }
 
-    /// 仅下边界允许有限斜率，贴合透视纸张底边；上边保持水平、左右保持垂直。
+    /// 亮度台阶精修：在粗边界邻域（±6%）内取亮度一阶差分极值作为真实纸边。
+    /// sign>0 取正向台阶（亮进暗出：上边/左边），sign<0 取负向台阶（下边/右边）。
+    /// 梯度低于 MIN_GRAD 时退回粗边界，避免无台阶场景被噪声带走。
+    /// 与 docs/detect_sim.py 的 pick_peak 严格等价（中央差分×0.5，与 numpy.gradient 一致）。
+    private static func pickGradientPeak(_ prof: [Float], center: Int, sign: Float) -> Int? {
+        let n = prof.count
+        guard n >= 5 else { return nil }
+        let minGrad: Float = 2.5
+        let half = max(12, Int(Double(n) * 0.06))
+        let lo = max(2, center - half)
+        let hi = min(n - 3, center + half)
+        guard hi > lo else { return nil }
+        var bestIdx = lo
+        var bestVal = -Float.greatestFiniteMagnitude
+        for i in lo..<hi {
+            let g = (prof[i + 1] - prof[i - 1]) * 0.5
+            let v = sign > 0 ? g : -g
+            if v > bestVal { bestVal = v; bestIdx = i }
+        }
+        return bestVal > minGrad ? bestIdx : nil
+    }
+
+    /// 用亮度行/列剖面在四边粗边界附近寻找真实台阶，并保留小幅护栏内收：
+    /// 上/左取亮度正向台阶（桌面暗影 → 纸面），下/右取负向台阶（纸面 → 桌面暗影）。
+    /// 左边内收 0.005、右边内收 0.008，避免把桌面暗影带裁进成图。
+    private static func refineEdgesByLuminance(lum: [Float], w: Int, h: Int,
+                                               y0: Int, y1: Int, x0: Int, x1: Int,
+                                               l: Double, t: Double, r: Double,
+                                               b: Double) -> (l: Double, r: Double, t: Double, bPx: Int) {
+        let leftInset = 0.005
+        let rightInset = 0.008
+        var rowLum = [Float](repeating: 0, count: h)
+        for y in 0..<h {
+            var s: Float = 0
+            for x in x0..<x1 { s += lum[y * w + x] }
+            rowLum[y] = s / Float(x1 - x0)
+        }
+        var colLum = [Float](repeating: 0, count: w)
+        for x in 0..<w {
+            var s: Float = 0
+            for y in y0..<y1 { s += lum[y * w + x] }
+            colLum[x] = s / Float(y1 - y0)
+        }
+        let lPx = pickGradientPeak(colLum, center: Int((l * Double(w)).rounded()), sign: 1)
+        let rPx = pickGradientPeak(colLum, center: Int((r * Double(w)).rounded()), sign: -1)
+        let tPx = pickGradientPeak(rowLum, center: Int((t * Double(h)).rounded()), sign: 1)
+        let bPxOpt = pickGradientPeak(rowLum, center: Int((b * Double(h)).rounded()), sign: -1)
+        let l2 = lPx.map { min(1.0, max(0.0, Double($0) / Double(w) + leftInset)) } ?? l
+        let r2 = rPx.map { min(1.0, max(0.0, Double($0) / Double(w) - rightInset)) } ?? r
+        let t2 = tPx.map { min(1.0, max(0.0, Double($0) / Double(h))) } ?? t
+        let bPx = bPxOpt ?? Int((b * Double(h)).rounded())
+        return (l2, r2, t2, bPx)
+    }
+
+    /// 底边端点弦：在左右角邻域各取低纹理 mask 底边界的中位数，连成直线。
     ///
-    /// 纯轴对齐框会把「底边倾斜」纸张右下角之外的桌面三角区框进来（r20 真机
-    /// 导入样张右下角的黑色人字纹桌纹），用户观感即「完全切偏」。这里用纸面低纹理
-    /// mask 的下边界点做 Theil-Sen 稳健斜率，做斜率限幅与端点偏移约束，任何一步
-    /// 不满足就退回轴对齐，避免 r19 四边最小二乘拟合产生伪斜线切偏的问题。
-    /// 与 docs/detect_sim.py 的 refine_bottom 严格等价（同一 400px 尺度与常量）。
+    /// 旧做法用全宽 Theil-Sen 直线外推到左右端点（r20→r21 沿用的 refineBottom），
+    /// 遇到纸边弯曲（r21 真机导入样张底边中段下垂、左下角更明显）时，外推会把
+    /// 桌面三角区框入（左下角黑斑）或切掉纸角。改用两端点邻域中位数，只贴合角部、
+    /// 不放大中段鼓包；弦线内收 2px 避开纸下阴影带。与 docs/detect_sim.py 的
+    /// refine_bottom 严格等价。
     private static func refineBottom(dens: [Float], width w: Int, height h: Int,
-                                    base: Quadrilateral, l: Double, r: Double,
-                                    t: Double, b: Double) -> Quadrilateral {
-        let maxSlope = 0.25
-        let maxBotDelta = 0.09
-        // 采集中段各列的下边界点：低纹理纸面 mask 中，靠近基准下边界的最大行
-        var px = [Double](), py = [Double]()
-        let xs = Int(Double(w) * 0.22), xe = Int(Double(w) * 0.78)
-        let loY = Double(h) * (b - 0.16), hiY = Double(h) * (b + 0.12)
-        for x in xs..<xe {
-            var best = -1
-            // 与 numpy 的 (c > loY) & (c < hiY) 严格一致（c 为整数行索引）
-            let yStart = max(0, Int(loY.rounded(.down)) + 1)
-            let yEnd = min(h - 1, Int(hiY.rounded(.up)) - 1)
-            if yStart > yEnd { continue }
-            for y in yStart...yEnd where dens[y * w + x] < 0.16 { best = y }
-            if best >= 0 {
-                px.append(Double(x) / Double(w))
-                py.append(Double(best) / Double(h))
+                                    l: Double, t: Double, r: Double,
+                                    bPx: Int) -> Quadrilateral? {
+        let pad: Double = 2.0
+        let loW = max(2, Int(Double(h) * 0.10))
+        let hiW = max(2, Int(Double(h) * 0.08))
+        let loY = max(0, bPx - loW)
+        let hiY = min(h - 1, bPx + hiW)
+        guard hiY >= loY else { return nil }
+
+        func medBottom(_ xa: Int, _ xb: Int) -> Double? {
+            guard xb > xa else { return nil }
+            var vals = [Double]()
+            for x in xa..<xb {
+                var best = -1
+                for y in loY...hiY where dens[y * w + x] < 0.16 { best = y }
+                if best >= 0 { vals.append(Double(best)) }
             }
+            return vals.isEmpty ? nil : median(vals)
         }
-        let n = px.count
-        guard n >= 10 else { return base }
-        // Theil-Sen 中位数斜率
-        var slopes = [Double]()
-        let step = max(1, n / 24)
-        var i = 0
-        while i < n - step {
-            var j = i + step
-            while j < n {
-                let dx = px[j] - px[i]
-                if abs(dx) > 1e-4 { slopes.append((py[j] - py[i]) / dx) }
-                j += step
-            }
-            i += step
-        }
-        guard slopes.count >= 10 else { return base }
-        let slope = min(maxSlope, max(-maxSlope, median(slopes)))
-        var inters = [Double]()
-        for k in 0..<n { inters.append(py[k] - slope * px[k]) }
-        let inter = median(inters)
-        var yl = slope * l + inter
-        var yr = slope * r + inter
-        // 端点偏移约束：与轴对齐基准相差过大则放弃精修
-        guard abs(yl - b) <= maxBotDelta, abs(yr - b) <= maxBotDelta else { return base }
+        let lx = Int(l * Double(w)), rx = Int(r * Double(w))
+        guard let ylRaw = medBottom(lx + 2, lx + 28),
+              let yrRaw = medBottom(rx - 28, rx - 2) else { return nil }
+        var yl = (ylRaw - pad) / Double(h)
+        var yr = (yrRaw - pad) / Double(h)
         yl = min(1.0, max(t + 0.15, yl))
         yr = min(1.0, max(t + 0.15, yr))
         let q = Quadrilateral(
@@ -234,7 +285,7 @@ enum DocumentDetector {
             br: CodablePoint(x: r, y: yr),
             bl: CodablePoint(x: l, y: yl)
         )
-        return plausible(q) ? q : base
+        return plausible(q) ? q : nil
     }
 
     /// 中位数（偶数长度取中间两值平均，与 numpy.median 一致）

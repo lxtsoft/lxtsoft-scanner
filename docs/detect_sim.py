@@ -26,10 +26,13 @@
   5. 中心带（±12%）均值剖面 col/row
   6. 由中心向四方向找首个「连续 6 个采样均值 > 0.16」的跳变位置
   7. 方向性余量：上下外扩 0.02（保内容）、左右内收 0.01（去桌纹带），得轴对齐基准
-  8. 下边界精修（refine_bottom）：用纸面低纹理 mask 的下边界点做 Theil-Sen 稳健斜率，
-     仅让下边界贴合透视纸张底边，上边水平、左右垂直；斜率限幅 ±0.25、端点偏移限
-     0.09，不满足则退回轴对齐。修复 r20 真机「右下角框进桌面人字纹」的切偏。
-参数由 r18/r19/r20 真机样张标定（严格 400px 尺度），全样本门控与 plausible 回归见 testdata。
+  8. 亮度台阶精修（pick_peak）：在粗边界邻域 ±6% 内取亮度一阶差分极值作为真实纸边。
+     大窗模糊会把边界向内拉 0.03~0.04，导致顶部切字（r21 真机「切多了」）；纸张边缘
+     的暗阴影让亮度台阶成为更锐利的边界判据。左内收 0.005、右内收 0.008。
+  9. 底边端点弦（refine_bottom）：在左右角邻域各取低纹理 mask 底边界的中位数连成直线，
+     仅贴合角部、不把中段鼓包外推到端点（旧 Theil-Sen 外推会框入桌面三角区），
+     弦线内收 2px 避开纸下阴影；失败则退回轴对齐水平底边。
+参数由 r18~r21 真机样张标定（严格 400px 尺度），全样本门控与 plausible 回归见 testdata。
 
 【两处必须严格等价的陷阱，历史已踩坑】
   - 判据在 400px 尺度，固定像素半径 2 决定尺度敏感性，仿真不得用原图尺寸。
@@ -136,35 +139,59 @@ def ts_line(px, py):
     return slope, inter
 
 
-def refine_bottom(dens, base):
-    """仅下边界允许有限斜率，贴合透视纸张底边；上边水平、左右垂直。
+LEFT_INSET = 0.005        # 左边护栏内收（避开桌面阴影带）
+RIGHT_INSET = 0.008       # 右边护栏内收
+MIN_GRAD = 2.5            # 亮度台阶最小梯度（低于则退回粗边界）
+CHORD_PAD = 2.0           # 底边弦线内收像素（避开纸下阴影）
 
-    轴对齐框会把「底边倾斜」纸张右下角之外的桌面三角区框进来（r20 真机
-    「完全切偏」）。用纸面低纹理 mask 的下边界点做 Theil-Sen 稳健斜率，
-    限幅并做端点偏移约束，失败则退回轴对齐，避免 r19 的伪斜线问题。
+
+def pick_peak(grad, center, dim, sign):
+    """在中心邻域 ±6% 内取亮度梯度极值作为真实纸边（sign>0 亮进，<0 亮出）。"""
+    half = max(12, int(dim * 0.06))
+    lo = max(2, center - half)
+    hi = min(len(grad) - 3, center + half)
+    if hi <= lo:
+        return None
+    seg = grad[lo:hi]
+    idx = int(np.argmax(seg)) if sign > 0 else int(np.argmin(seg))
+    val = float(seg[idx])
+    if (sign > 0 and val <= MIN_GRAD) or (sign < 0 and -val <= MIN_GRAD):
+        return None
+    return lo + idx
+
+
+def refine_bottom(dens, l, t, r, b_px):
+    """底边端点弦：在左右角邻域各取低纹理 mask 底边界的中位数，连成直线。
+
+    旧做法用全宽 Theil-Sen 直线外推到左右端点，遇到纸边弯曲（r21 真机导入样张
+    底边中段下垂）会外推出桌面三角区或切掉纸角。改用两端点邻域中位数，天然只
+    贴合角部、不放大中段鼓包；直线略有内收（CHORD_PAD）以避开纸下阴影带。
     """
     h, w = dens.shape
     low = dens < 0.16
-    l, t = base[0]
-    r, b = base[2]
-    px, py = [], []
-    for x in range(int(w * 0.22), int(w * 0.78)):
-        c = np.where(low[:, x])[0]
-        c = c[(c > h * (b - 0.16)) & (c < h * (b + 0.12))]
-        if len(c):
-            px.append(x / w)
-            py.append(c.max() / h)
-    line = ts_line(px, py)
-    if line is None:
-        return base
-    a, c = line
-    yl, yr = a * l + c, a * r + c
-    if abs(yl - b) > MAX_BOT_DELTA or abs(yr - b) > MAX_BOT_DELTA:
-        return base
-    yl = min(1.0, max(t + 0.15, yl))
-    yr = min(1.0, max(t + 0.15, yr))
+    lo_w = max(2, int(h * 0.10))
+    hi_w = max(2, int(h * 0.08))
+    lo_y = max(0, b_px - lo_w)
+    hi_y = min(h - 1, b_px + hi_w)
+
+    def med_bot(xa, xb):
+        vals = []
+        for x in range(xa, xb):
+            c = np.where(low[lo_y:hi_y + 1, x])[0]
+            if len(c):
+                vals.append(float(lo_y + c.max()))
+        return float(np.median(vals)) if vals else None
+
+    yl = med_bot(int(l * w) + 2, int(l * w) + 28)
+    yr = med_bot(int(r * w) - 28, int(r * w) - 2)
+    if yl is None or yr is None:
+        return None
+    yl -= CHORD_PAD
+    yr -= CHORD_PAD
+    yl = min(1.0, max(t + 0.15, yl / h))
+    yr = min(1.0, max(t + 0.15, yr / h))
     q = [(l, t), (r, t), (r, yr), (l, yl)]
-    return q if plausible(q) else base
+    return q if plausible(q) else None
 
 
 def detect(g):
@@ -190,7 +217,30 @@ def detect(g):
     t = max(0.0, ti / h - EXPAND_V)
     b = min(1.0, bi / h + EXPAND_V)
     base = [(l, t), (r, t), (r, b), (l, b)]
-    return refine_bottom(dens, base), dens
+
+    # 亮度台阶精修：粗密度的双大窗模糊会把边界向内拉 0.03~0.04（r21 真机导入样张
+    # 顶部切掉半行字）。纸张边缘伴随一圈暗阴影，亮度一阶差分在真实边缘处出现尖峰，
+    # 用它替代模糊密度的 0.16 穿越点，并保留小幅护栏内收。
+    row_l = g[:, x0:x1].mean(axis=1)
+    col_l = g[y0:y1, :].mean(axis=0)
+    gr = np.gradient(row_l)
+    gc = np.gradient(col_l)
+    tPx = pick_peak(gr, int(round(t * h)), h, +1)
+    bPx = pick_peak(gr, int(round(b * h)), h, -1)
+    lPx = pick_peak(gc, int(round(l * w)), w, +1)
+    rPx = pick_peak(gc, int(round(r * w)), w, -1)
+    l2 = max(0.0, min(1.0, lPx / w + LEFT_INSET)) if lPx is not None else l
+    r2 = max(0.0, min(1.0, rPx / w - RIGHT_INSET)) if rPx is not None else r
+    t2 = max(0.0, min(1.0, tPx / h)) if tPx is not None else t
+    bPx2 = bPx if bPx is not None else int(round(b * h))
+    q = refine_bottom(dens, l2, t2, r2, bPx2)
+    if q is not None:
+        return q, dens
+    if bPx is not None:
+        base = [(l2, t2), (r2, t2), (r2, bPx / h), (l2, bPx / h)]
+        if plausible(base):
+            return base, dens
+    return base, dens
 
 
 def quad_area(q):
