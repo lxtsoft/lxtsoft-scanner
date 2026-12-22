@@ -1,22 +1,32 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-四角检测离线仿真台
-------------------
+四角检测离线仿真台（严格等价 iOS 端）
+------------------------------------
 在 Windows 本机用 NumPy 等价复刻 iOS 端 DocumentDetector.detectByTexture 的判据，
-对真实样张验证「纹理包围门控 + 扫描线稳健拟合」能否正确框出纸张，并可进一步
-串联透视矫正与 offline_enhance_sim.enhance，端到端预览「裁切 + 增强」效果。
+对真实样张验证「纹理包围门控 + 中心带均值剖面 + 由内向外跳变」能否正确框出纸张，
+并可进一步串联透视矫正与 offline_enhance_sim.enhance，端到端预览「裁切 + 增强」效果。
 
 用途：把「四角检测调参 → 装包 → 拍照 → 发图」的往返，压缩成本地仿真看图。
 注意：只复刻确定性的像素判据，不复刻 Vision 文档分割/矩形检测（真机能力）。
 
+【关键】必须与 Swift 严格等价的两点，否则会出现「离线通过、真机切偏」：
+  1. Swift detectByTexture 先把原图降采样到 maxSide=400 再算密度场，其中高频判据
+     |lum - boxBlur(lum, radius=2)| > 9 的半径 2 是**固定像素半径**。尺度不同，
+     高频像素占比就完全不同。因此本仿真台一律先 downsample 到 400 再检测。
+  2. 边界定位用轴对齐矩形（中心带均值剖面 + 由中心向外跳变），不用四条斜线最小二乘。
+     低纹理 mask 的边角噪声会让斜线拟合产生 8~9° 伪斜线，透视矫正后文字倾斜并切进
+     桌纹（r19 真机样张「完全切偏」的根因）。
+
 算法（与 Swift 端一致）：
-  1. 高频像素 hp = |lum - boxBlur(lum,2)| > 9
-  2. 纹理密度 dens = boxBlur(boxBlur(hp, min(h,w)/28), min(h,w)/40)
-  3. 门控：外围密度 > 0.18 且 > 中心密度 * 1.4（有桌纹包围才启用）
-  4. low = dens < 0.26，逐行/列取 5%/95% 分位边界
-  5. 四条边最小二乘 + 迭代剔除 25% 离群点（robust fit），求交点得四边形
-参数由 r18 真机样张标定，全样本门控与 plausible 回归见 docs/testdata。
+  1. 降采样到 maxSide=400（BILINEAR 近似 CGContext medium 插值）
+  2. 高频像素 hp = |lum - boxBlur(lum,2)| > 9
+  3. 纹理密度 dens = boxBlur(boxBlur(hp, min(h,w)/28), min(h,w)/40)
+  4. 门控：外围密度 > 0.18 且 > 中心密度 * 1.4（有桌纹包围才启用）
+  5. 中心带（±12%）均值剖面 col/row
+  6. 由中心向四方向找首个「连续 6 个采样均值 > 0.16」的跳变位置
+  7. 方向性余量：上下外扩 0.02（保内容）、左右内收 0.01（去桌纹带），输出轴对齐四边形
+参数由 r18/r19 真机样张标定（严格 400px 尺度），全样本门控与 plausible 回归见 testdata。
 
 用法:
     python docs/detect_sim.py                       # 跑 testdata 下全部样本，输出门控与四边形
@@ -34,6 +44,12 @@ sys.path.insert(0, HERE)
 from offline_enhance_sim import box_blur, enhance, metrics  # noqa: E402
 
 DATA = os.path.join(HERE, "testdata")
+MAX_SIDE = 400.0          # 与 Swift detectByTexture 的 maxSide 一致
+THR = 0.16                # 由内向外跳变阈值
+BAND = 0.12               # 中心带半宽（±12%）
+RUN = 6                   # 连续采样数
+EXPAND_V = 0.02           # 上下方向外扩（保留纸张边缘内容）
+SHRINK_H = 0.01           # 左右方向内收（去除桌纹带）
 
 
 def load(path):
@@ -44,7 +60,17 @@ def gray(a):
     return 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
 
 
+def swift_downsample(path):
+    """等价 Swift：CGContext 把原图绘制到 maxSide=400 的 RGBA 位图（medium 插值）。"""
+    im = Image.open(path).convert("RGB")
+    f = min(1.0, MAX_SIDE / max(im.size))
+    w = max(32, int(round(im.width * f)))
+    h = max(32, int(round(im.height * f)))
+    return np.asarray(im.resize((w, h), Image.BILINEAR)).astype(np.float32)
+
+
 def texture_density(g):
+    """等价 Swift 的高频像素占比 + 两级大窗平滑（g 必须是 400px 尺度）。"""
     h, w = g.shape
     hp = (np.abs(g - box_blur(g, 2)) > 9).astype(np.float32)
     d = box_blur(hp, max(4, min(h, w) // 28))
@@ -59,64 +85,49 @@ def gate(dens):
     return bool(edge > 0.18 and edge > center * 1.4), float(edge), float(center)
 
 
-def quantile_bounds(row):
-    xs = np.flatnonzero(row)
-    n = row.size
-    if xs.size < n // 5:
-        return None
-    return float(xs[xs.size // 20]), float(xs[xs.size - xs.size // 20 - 1])
-
-
-def robust_fit(xs, ys, trim=0.25):
-    xs = np.asarray(xs, float)
-    ys = np.asarray(ys, float)
-    if len(xs) < 8 or xs.max() - xs.min() < 20:
-        return None
-    a, b = np.polyfit(xs, ys, 1)
-    for _ in range(4):
-        r = np.abs(ys - (a * xs + b))
-        keep = r <= np.percentile(r, 100 * (1 - trim))
-        if keep.sum() < 8:
+def outward(prof, center_idx, n):
+    """由中心向两侧找首个「连续 RUN 个采样均值 > THR」的位置。"""
+    if n <= RUN * 2:
+        return None, None
+    left = right = None
+    k = center_idx
+    while k < n - RUN:
+        if prof[k:k + RUN].mean() > THR:
+            right = k
             break
-        a, b = np.polyfit(xs[keep], ys[keep], 1)
-    return (float(a), float(b))
+        k += 1
+    k = center_idx
+    while k > RUN:
+        if prof[k - RUN:k].mean() > THR:
+            left = k
+            break
+        k -= 1
+    return left, right
 
 
-def detect(g, threshold=0.26):
-    """等价复刻 detectByTexture，返回归一化四边形 [tl,tr,br,bl] 或 None"""
+def detect(g):
+    """等价复刻 detectByTexture，返回归一化四边形 [tl,tr,br,bl] 或 None。
+    g 必须是已降采样到 400px 尺度的灰度图。"""
     h, w = g.shape
     dens = texture_density(g)
     on, _, _ = gate(dens)
     if not on:
         return None, dens
-    low = dens < threshold
-
-    leftY, leftX, rightY, rightX = [], [], [], []
-    for y in range(h):
-        b = quantile_bounds(low[y])
-        if b and b[1] - b[0] >= w / 4:
-            leftY.append(float(y)); leftX.append(b[0])
-            rightY.append(float(y)); rightX.append(b[1])
-    topX, topY, botX, botY = [], [], [], []
-    for x in range(w):
-        b = quantile_bounds(low[:, x])
-        if b and b[1] - b[0] >= h / 4:
-            topX.append(float(x)); topY.append(b[0])
-            botX.append(float(x)); botY.append(b[1])
-    lines = [robust_fit(leftY, leftX), robust_fit(rightY, rightX),
-             robust_fit(topX, topY), robust_fit(botX, botY)]
-    if any(l is None for l in lines):
+    y0, y1 = int(h * (0.5 - BAND)), int(h * (0.5 + BAND))
+    x0, x1 = int(w * (0.5 - BAND)), int(w * (0.5 + BAND))
+    if y1 <= y0 or x1 <= x0:
         return None, dens
-    (la, lb), (ra, rb), (ta, tb), (ba, bb) = lines
-
-    def inter(v, hh):
-        den = 1 - v[0] * hh[0]
-        y = (hh[0] * v[1] + hh[1]) / den if abs(den) > 1e-3 else h / 2
-        x = v[0] * y + v[1]
-        return (x / w, y / h)
-
-    return [inter((la, lb), (ta, tb)), inter((ra, rb), (ta, tb)),
-            inter((ra, rb), (ba, bb)), inter((la, lb), (ba, bb))], dens
+    col = dens[y0:y1, :].mean(axis=0)
+    row = dens[:, x0:x1].mean(axis=1)
+    li, ri = outward(col, w // 2, w)
+    ti, bi = outward(row, h // 2, h)
+    if any(v is None for v in (li, ri, ti, bi)):
+        return None, dens
+    l = max(0.0, li / w + SHRINK_H)
+    r = min(1.0, ri / w - SHRINK_H)
+    t = max(0.0, ti / h - EXPAND_V)
+    b = min(1.0, bi / h + EXPAND_V)
+    return [(l, t), (r, t), (r, b), (l, b)], dens
 
 
 def quad_area(q):
@@ -125,6 +136,7 @@ def quad_area(q):
 
 
 def plausible(q):
+    """等价 Swift DocumentDetector.plausible。"""
     if q is None:
         return False
     a = quad_area(q)
@@ -181,19 +193,31 @@ def rectify(img, q, out_w=900, out_h=1200):
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
+def rectify_by_aspect(img, q, target=1200):
+    """按四边形宽高比输出，避免固定 3:4 拉伸。"""
+    h, w = img.shape[:2]
+    rw = (q[1][0] - q[0][0]) * w
+    rh = (q[3][1] - q[0][1]) * h
+    ar = rw / max(rh, 1)
+    ow = target if ar <= 1 else int(target / ar)
+    oh = int(target / ar) if ar <= 1 else target
+    return rectify(img, q, max(16, ow), max(16, oh))
+
+
 def main():
     e2e = "--e2e" in sys.argv
     paths = [p for p in sys.argv[1:] if not p.startswith("--")]
     if not paths:
         skip = ("compare", "quad", "_low", "detect", "e2e", "design", "final",
-                "deliver", "q0.", "_check", "orient_90", "sim_")
+                "deliver", "q0.", "_check", "orient_90", "sim_", "v400", "v4_", "v5_",
+                "dens", "zoom", "app", "_rect")
         paths = [p for p in sorted(glob.glob(os.path.join(DATA, "*.png")))
                  if not any(k in os.path.basename(p) for k in skip)]
-    print("== 四角检测仿真 ==")
+    print("== 四角检测仿真（严格 400px 等价 Swift）==")
     print("%-28s %-8s %-7s %-7s %s" % ("样本", "门控", "边缘", "中心", "四边形"))
     for p in paths:
         n = os.path.basename(p)
-        a = load(p)
+        a = swift_downsample(p)
         g = gray(a)
         dens = texture_density(g)
         on, e, c = gate(dens)
@@ -204,7 +228,7 @@ def main():
             draw_quad(p, q, os.path.join(DATA, "detsim_quad_" + n))
             if e2e and plausible(q):
                 qq = [(min(1, max(0, v[0])), min(1, max(0, v[1]))) for v in q]
-                rect = rectify(a, qq)
+                rect = rectify_by_aspect(a, qq)
                 out = enhance(rect.astype(np.float32))
                 Image.fromarray(out).save(os.path.join(DATA, "detsim_e2e_" + n))
                 m = metrics(out.astype(np.float32))

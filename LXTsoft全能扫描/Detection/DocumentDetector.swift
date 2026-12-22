@@ -54,9 +54,15 @@ enum DocumentDetector {
     // MARK: - 纹理密度四角检测
 
     /// 以「外围高纹理（桌纹/摩尔纹）→ 内部低纹理（纸面）」为判据定位纸张四边。
-    /// 判据与参数由 docs/_design_detect3.py + _verify_e2e.py 在 r18 真机样张上验证：
-    /// 导入样张 quad ≈ (0.110,0.201)(0.812,0.233)(0.829,0.794)(0.085,0.892)，
-    /// 裁切 + 增强后 mean 245.3 / 亮占比 0.976，与扫描全能王参考 248.1 / 0.971 对齐。
+    ///
+    /// 重要：本函数先把原图降采样到 maxSide=400 再计算密度场，其中高频判据的
+    /// 半径 2 是固定像素半径，因此**所有判据必须在 400px 尺度下标定与验证**。
+    /// 离线仿真台 docs/detect_sim.py 已同步此缩放，否则会出现「离线通过、真机切偏」。
+    ///
+    /// 边界定位采用「中心带均值剖面 + 由中心向外跳变」的轴对齐矩形，而非四条斜线
+    /// 最小二乘拟合：低纹理 mask 的边角噪声会让拟合产生 8~9° 的伪斜线，透视矫正后
+    /// 文字倾斜并切进桌纹（r19 真机样张复现的「完全切偏」）。轴对齐判据天然免疫。
+    /// 参数在 r18/r19 真机样张上标定：thr=0.16、band=±0.12、run=6、expand=0.02。
     private static func detectByTexture(in image: UIImage) -> Quadrilateral? {
         guard let cg = image.cgImage else { return nil }
         let maxSide = 400.0
@@ -106,117 +112,64 @@ enum DocumentDetector {
         let center = centerSum / centerN
         guard edge > 0.18, edge > center * 1.4 else { return nil }
 
-        // 低纹理 mask（阈值 0.26 由样张标定）
-        let threshold: Float = 0.26
-        var low = [Bool](repeating: false, count: count)
-        for i in 0..<count { low[i] = dens[i] < threshold }
-
-        // 扫描线：每行低纹理像素的 5%/95% 分位作为左右边界；每列同理作为上下边界
-        var leftY = [Float](), leftX = [Float]()
-        var rightY = [Float](), rightX = [Float]()
-        for y in 0..<h {
-            let bounds = quantileBounds(low: low, fixed: y, width: w, height: h, horizontal: true)
-            if let b = bounds, b.hi - b.lo >= Float(w) / 4 {
-                leftY.append(Float(y)); leftX.append(b.lo)
-                rightY.append(Float(y)); rightX.append(b.hi)
-            }
-        }
-        var topX = [Float](), topY = [Float]()
-        var botX = [Float](), botY = [Float]()
+        // 中心带均值剖面：col[x] 为 x 列在中心 24% 行带上的平均密度，row[y] 同理。
+        // 中心带避开桌面纹理与纸张边缘，文字行的高频被均值抹平。
+        let y0 = Int(Double(h) * 0.38), y1 = Int(Double(h) * 0.62)
+        let x0 = Int(Double(w) * 0.38), x1 = Int(Double(w) * 0.62)
+        guard y1 > y0, x1 > x0 else { return nil }
+        var col = [Float](repeating: 0, count: w)
+        var row = [Float](repeating: 0, count: h)
         for x in 0..<w {
-            let bounds = quantileBounds(low: low, fixed: x, width: w, height: h, horizontal: false)
-            if let b = bounds, b.hi - b.lo >= Float(h) / 4 {
-                topX.append(Float(x)); topY.append(b.lo)
-                botX.append(Float(x)); botY.append(b.hi)
-            }
+            var s: Float = 0
+            for y in y0..<y1 { s += dens[y * w + x] }
+            col[x] = s / Float(y1 - y0)
+        }
+        for y in 0..<h {
+            var s: Float = 0
+            for x in x0..<x1 { s += dens[y * w + x] }
+            row[y] = s / Float(x1 - x0)
         }
 
-        // 稳健直线拟合（按残差剔除离群点），竖线 x=a*y+b，横线 y=a*x+b
-        guard let leftLine = robustFitLine(xs: leftY, ys: leftX),
-              let rightLine = robustFitLine(xs: rightY, ys: rightX),
-              let topLine = robustFitLine(xs: topX, ys: topY),
-              let bottomLine = robustFitLine(xs: botX, ys: botY) else { return nil }
-
-        func intersection(_ vertical: (a: Float, b: Float), _ horizontal: (a: Float, b: Float)) -> CodablePoint {
-            let denom = 1 - vertical.a * horizontal.a
-            var py: Float
-            if abs(denom) < 0.001 {
-                py = Float(h) / 2
-            } else {
-                let numerator = horizontal.a * vertical.b + horizontal.b
-                py = numerator / denom
+        // 由中心向四方向找首个「连续 run 个采样均超过 thr」的位置 = 纸面→桌纹跳变
+        let thr: Float = 0.16
+        let run = 6
+        func outward(_ prof: [Float], centerIdx: Int, n: Int) -> (Int?, Int?) {
+            guard n > run * 2 else { return (nil, nil) }
+            var left: Int? = nil, right: Int? = nil
+            var k = centerIdx
+            while k < n - run {
+                var s: Float = 0
+                for j in 0..<run { s += prof[k + j] }
+                if s / Float(run) > thr { right = k; break }
+                k += 1
             }
-            let px = vertical.a * py + vertical.b
-            let nx = Double(min(max(px / Float(w), 0), 1))
-            let ny = Double(min(max(py / Float(h), 0), 1))
-            return CodablePoint(x: nx, y: ny)
+            k = centerIdx
+            while k > run {
+                var s: Float = 0
+                for j in 0..<run { s += prof[k - run + j] }
+                if s / Float(run) > thr { left = k; break }
+                k -= 1
+            }
+            return (left, right)
         }
+        let (lOpt, rOpt) = outward(col, centerIdx: w / 2, n: w)
+        let (tOpt, bOpt) = outward(row, centerIdx: h / 2, n: h)
+        guard let li = lOpt, let ri = rOpt, let ti = tOpt, let bi = bOpt else { return nil }
+
+        // 方向性余量：上下边界受纸内文字行高频影响偏内，需外扩 0.02 保留内容；
+        // 左右边界准确，外扩反而会带入桌纹带，故内收 0.01。残留桌纹由增强阶段纹理抑制压白。
+        let expandV = 0.02
+        let shrinkH = 0.01
+        let l = max(0.0, Double(li) / Double(w) + shrinkH)
+        let r = min(1.0, Double(ri) / Double(w) - shrinkH)
+        let t = max(0.0, Double(ti) / Double(h) - expandV)
+        let b = min(1.0, Double(bi) / Double(h) + expandV)
         return Quadrilateral(
-            tl: intersection(leftLine, topLine),
-            tr: intersection(rightLine, topLine),
-            br: intersection(rightLine, bottomLine),
-            bl: intersection(leftLine, bottomLine)
+            tl: CodablePoint(x: l, y: t),
+            tr: CodablePoint(x: r, y: t),
+            br: CodablePoint(x: r, y: b),
+            bl: CodablePoint(x: l, y: b)
         )
-    }
-
-    /// 取固定行/列上低纹理像素的 5% 与 95% 分位位置
-    private static func quantileBounds(low: [Bool], fixed: Int,
-                                       width: Int, height: Int,
-                                       horizontal: Bool) -> (lo: Float, hi: Float)? {
-        let n = horizontal ? width : height
-        var xs: [Int] = []
-        xs.reserveCapacity(n)
-        for k in 0..<n {
-            let idx = horizontal ? fixed * width + k : k * width + fixed
-            if low[idx] { xs.append(k) }
-        }
-        guard xs.count >= n / 5 else { return nil }
-        let lo = xs[xs.count / 20]
-        let hi = xs[xs.count - xs.count / 20 - 1]
-        return (Float(lo), Float(hi))
-    }
-
-    /// 最小二乘直线拟合，按残差迭代剔除最大的 25% 离群点（等价离线仿真的 robust_fit）
-    private static func robustFitLine(xs: [Float], ys: [Float]) -> (a: Float, b: Float)? {
-        let n = xs.count
-        guard n >= 8, ys.count == n else { return nil }
-        var minX = Float.greatestFiniteMagnitude, maxX = -Float.greatestFiniteMagnitude
-        for v in xs { minX = min(minX, v); maxX = max(maxX, v) }
-        guard maxX - minX > 20 else { return nil }
-        var useX = xs, useY = ys
-        guard let first = leastSquares(xs: useX, ys: useY) else { return nil }
-        var a = first.a, b = first.b
-        for _ in 0..<4 {
-            var residuals = [Float]()
-            residuals.reserveCapacity(useX.count)
-            for i in 0..<useX.count { residuals.append(abs(useY[i] - (a * useX[i] + b))) }
-            let sorted = residuals.sorted()
-            let cut = sorted[min(sorted.count - 1, Int(Float(sorted.count) * 0.75))]
-            var nx: [Float] = [], ny: [Float] = []
-            for i in 0..<useX.count where residuals[i] <= cut {
-                nx.append(useX[i]); ny.append(useY[i])
-            }
-            if nx.count < 8 { break }
-            useX = nx; useY = ny
-            guard let fit = leastSquares(xs: useX, ys: useY) else { break }
-            a = fit.a; b = fit.b
-        }
-        return (a, b)
-    }
-
-    /// 纯最小二乘（范围检查由 robustFitLine 在入口一次性完成）
-    private static func leastSquares(xs: [Float], ys: [Float]) -> (a: Float, b: Float)? {
-        let n = xs.count
-        guard n >= 2 else { return nil }
-        var sx: Float = 0, sy: Float = 0, sxx: Float = 0, sxy: Float = 0
-        for i in 0..<n {
-            sx += xs[i]; sy += ys[i]; sxx += xs[i] * xs[i]; sxy += xs[i] * ys[i]
-        }
-        let denom = Float(n) * sxx - sx * sx
-        guard abs(denom) > 0.001 else { return nil }
-        let a = (Float(n) * sxy - sx * sy) / denom
-        let b = (sy - a * sx) / Float(n)
-        return (a, b)
     }
 
     /// 可分离滑动窗口均值滤波，O(宽×高)
