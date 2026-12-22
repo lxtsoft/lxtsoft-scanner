@@ -17,9 +17,26 @@
 
 ## 2. 获取未签名 IPA
 
+**方式 A（推荐）：固定直链，免登录、地址永久不变**
+
+每轮构建成功后，CI 自动把最新 IPA 覆盖发布到同一个地址，直接下载即可（无需登录 GitHub）：
+
+```
+https://github.com/lxtsoft/lxtsoft-scanner/releases/download/latest/LXTsoftScan-unsigned.ipa
+```
+
+也可打开 Release 页面查看说明：https://github.com/lxtsoft/lxtsoft-scanner/releases/tag/latest
+
+> 该地址始终指向最新一次成功构建；每轮推送后自动更新，无需更换链接、无需每次去 Actions 页面找 Artifact。
+
+**方式 B：GitHub Actions Artifact（需登录仓库账号）**
+
 1. 将本工程目录推送到你自己的 GitHub 公开仓库（标准 macOS runner 对公开仓库免费）。
 2. 进入仓库 **Actions** → 选择 **构建未签名 IPA（LXTsoft全能扫描）** → 点击 **Run workflow**。
 3. 构建完成后，在运行详情页底部 **Artifacts** 下载 `LXTsoftScan-unsigned-ipa`，解压得到 `LXTsoftScan-unsigned.ipa`。
+   - Artifact 保留期 30 天，且下载需要登录 GitHub 账号；**日常安装请优先用方式 A**。
+
+> 补充：若不便登录 GitHub，也可用第三方免登录镜像服务 `https://nightly.link/<owner>/<repo>/actions/runs/<run_id>/LXTsoftScan-unsigned-ipa.zip` 下载对应运行轮的 Artifact（ZIP，需解压）；此服务非官方，仅作备用。
 
 ## 3. 签名并安装到 iPhone
 

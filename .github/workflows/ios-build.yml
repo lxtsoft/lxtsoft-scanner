@@ -6,6 +6,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# 允许 CI 把 IPA 发布到固定 Release 直链（免登录、地址永久不变）
+permissions:
+  contents: write
+
 jobs:
   build:
     name: 云端 macOS 编译并打包未签名 IPA
@@ -56,3 +60,24 @@ jobs:
           path: artifacts/LXTsoftScan-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
+
+      # 固定 Release 直链：地址永久不变、无需登录 GitHub，每轮构建自动覆盖为最新版
+      - name: 发布固定下载直链
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="latest"
+          IPA="artifacts/LXTsoftScan-unsigned.ipa"
+          TITLE="LXTsoft全能扫描 未签名 IPA（最新构建）"
+          NOTES="由 GitHub Actions 自动构建，固定直链，每轮推送自动覆盖为最新版。
+          提交：${GITHUB_SHA}
+          运行：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          用法：Windows 下载后用 Sideloadly 以免费 Apple ID 签名安装，详见 docs/WINDOWS_SIDELOAD_GUIDE.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$IPA" --title "$TITLE" --notes "$NOTES"
+          fi
+          echo "固定直链: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}/LXTsoftScan-unsigned.ipa"
